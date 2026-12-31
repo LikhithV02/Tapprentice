@@ -1,0 +1,494 @@
+package com.tapprentice.control
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.util.Log
+import androidx.core.content.ContextCompat
+import com.tapprentice.gemini.Earlier
+import com.tapprentice.gemini.FollowUp
+import com.tapprentice.gemini.GeminiBrain
+import com.tapprentice.gemini.GeminiEars
+import com.tapprentice.gemini.GeminiException
+import com.tapprentice.gemini.GeminiHttpApi
+import com.tapprentice.gemini.SpeechContext
+import com.tapprentice.agent.AgentLoop
+import com.tapprentice.agent.AgentMode
+import com.tapprentice.agent.AgentOutcome
+import com.tapprentice.agent.AgentState
+import com.tapprentice.agent.CommandRouter
+import com.tapprentice.agent.ConfirmationRequest
+import com.tapprentice.agent.Heard
+import com.tapprentice.agent.SafetyPolicy
+import com.tapprentice.agent.SpeechRepair
+import com.tapprentice.agent.TaskContext
+import com.tapprentice.agent.TaskIntent
+import com.tapprentice.agent.UserPort
+import com.tapprentice.settings.AgentSettings
+import com.tapprentice.voice.MicrophoneSpeech
+import com.tapprentice.voice.RecordedSpeech
+import com.tapprentice.voice.SpeechSource
+import com.tapprentice.voice.VoiceEvents
+import com.tapprentice.voice.VoiceListener
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+data class SessionUi(
+    val active: Boolean = false,
+    val mode: AgentMode = AgentMode.ACT,
+    val state: AgentState = AgentState.Idle,
+    val listening: Boolean = false,
+    /** The user has stopped speaking and the words are being worked out. */
+    val transcribing: Boolean = false,
+    /** What the last spoken request was understood as. */
+    val heard: String = "",
+    /** Apps that sound alike, for the user to pick from. */
+    val choices: List<String> = emptyList(),
+    val task: String = "",
+    val steps: List<String> = emptyList(),
+    val notice: String? = null,
+)
+
+/**
+ * One user-started session: a floating panel, an optional microphone, and at most one running task.
+ * All state changes happen on the main thread.
+ */
+class ScreenAgentSession(
+    private val context: Context,
+    private val runLog: AgentRunLog,
+    val settings: AgentSettings,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val _ui = MutableStateFlow(SessionUi())
+    val ui: StateFlow<SessionUi> = _ui.asStateFlow()
+
+    private var taskJob: Job? = null
+    private var switchJob: Job? = null
+    private var warmUpJob: Job? = null
+    private val policy = SafetyPolicy(context.packageName)
+    private val geminiApi = GeminiHttpApi(http(), { Log.w(TAG, it) }) { settings.key }
+    private val geminiEars = GeminiEars(geminiApi, ::trace)
+    private val geminiBrain = GeminiBrain(
+        api = geminiApi,
+        policy = policy,
+        apps = { ScreenAgentService.connected.value?.apps().orEmpty() },
+        trace = ::trace,
+    )
+    private var micJob: Job? = null
+    private val voice = VoiceListener(context.assets)
+    private var micIdleJob: Job? = null
+    /** The user has just tapped the microphone, so the next words are for the agent. */
+    private var justAsked = false
+    /** What was said lately, so a name used once is recognised the next time. Forgotten when the session ends. */
+    private val recent = ArrayDeque<String>()
+    private class LastRequest(val goal: String, val at: Long, var result: String = "Not finished yet")
+    private var last: LastRequest? = null
+    private var followUpJob: Job? = null
+    private var onScreen: Deferred<ScreenWords>? = null
+    /** What Gemini heard before it corrected the latest words. */
+    @Volatile private var correctedFrom: String? = null
+    @Volatile private var about: FollowUp = FollowUp.NewRequest
+    private var current: TaskContext? = null
+    private var pendingConfirmation: CompletableDeferred<Boolean>? = null
+    private var pendingAnswer: CompletableDeferred<String>? = null
+
+    private val isTaskRunning: Boolean get() = taskJob?.isActive == true || switchJob?.isActive == true
+
+    fun canListen(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    /** Call while Tapprentice is on screen: Android only grants background microphone use to services started then. */
+    fun startSession(mode: AgentMode): Boolean {
+        val service = ScreenAgentService.connected.value?.takeIf { it.isAlive } ?: return false
+        _ui.value = SessionUi(active = true, mode = mode)
+        ScreenAgentForegroundService.start(context, microphone = canListen())
+        service.showOverlay()
+        scope.launch(Dispatchers.Default) { service.apps() } // reads the app names before the first command needs them
+        connect()
+        return true
+    }
+
+    fun endSession() {
+        if (!_ui.value.active) return
+        switchJob?.cancel()
+        warmUpJob?.cancel()
+        taskJob?.cancel()
+        stopListening()
+        ScreenAgentService.connected.value?.hideOverlay()
+        ScreenAgentForegroundService.stop(context)
+        current = null
+        recent.clear()
+        last = null
+        followUpJob?.cancel()
+        _ui.value = SessionUi()
+    }
+
+    fun setMode(mode: AgentMode) {
+        if (isTaskRunning || _ui.value.mode == mode) return
+        _ui.update { it.copy(mode = mode) }
+    }
+
+    fun dismissResult() = _ui.update { if (it.state.isRunning) it else it.copy(state = AgentState.Idle, steps = emptyList(), notice = null) }
+
+    /** Typed or spoken input. Depending on what is happening it starts, answers, corrects or stops. */
+    fun submit(raw: String) {
+        val text = raw.trim()
+        if (text.isEmpty() || !_ui.value.active) return
+        _ui.update { it.copy(notice = null, choices = emptyList(), heard = "") }
+        when {
+            CommandRouter.isStop(text) -> stopTask()
+            pendingAnswer?.complete(text) == true -> Unit
+            pendingConfirmation?.isActive == true && CommandRouter.isNo(text) -> answerConfirmation(false)
+            // Anything near the phone can say "yes", so approval is by touch only.
+            pendingConfirmation?.isActive == true && text.lowercase() in SPOKEN_YES -> notice("Tap Allow to approve this step.")
+            // "Go back" or "pause" means now, not as a change to what is being worked on.
+            isTaskRunning && isDirect(text) -> replaceWith(TaskContext(text))
+            !isDirect(text) && earlier() != null -> followUp(text)
+            isTaskRunning -> amend(text)
+            else -> start(TaskContext(text))
+        }
+    }
+
+    /** The last request, while it is recent enough for the next words to be about it. */
+    private fun earlier(): Earlier? =
+        last?.takeIf { System.currentTimeMillis() - it.at < FOLLOW_UP_MILLIS }?.let { Earlier(it.goal, it.result) }
+
+    /** Typed words, which are always meant for the agent. */
+    private fun followUp(text: String) {
+        val earlier = earlier() ?: return
+        followUpJob?.cancel()
+        followUpJob = scope.launch {
+            _ui.update { it.copy(transcribing = true) }
+            val answer = try {
+                withTimeoutOrNull(HEARING_MILLIS) { geminiEars.followUp(text, speechContext(readScreenWords()), earlier) }
+            } catch (e: GeminiException) {
+                Log.w(TAG, "Could not tell what this was about: ${e.message}")
+                null
+            } finally {
+                _ui.update { it.copy(transcribing = false) }
+            }
+            if (answer is FollowUp.Correction) redo(answer.request) else carryOut(text)
+        }
+    }
+
+    private fun carryOut(text: String) = if (isTaskRunning) amend(text) else start(TaskContext(text))
+
+    /** Does the last request again, as it should have been understood. */
+    private fun redo(corrected: String) {
+        val wrong = last?.goal ?: return
+        settings.learn(GeminiEars.newNames(wrong, corrected))
+        // The wrong name must not steer recognition again.
+        recent.removeAll { it == "User: $wrong" }
+        val task = current
+        if (isTaskRunning && task != null) {
+            task.revise(corrected)
+            replaceWith(task)
+        } else {
+            val note = "Earlier this was done for the wrong words: \"$wrong\". Text and results from that are still on SCREEN and do not count. Do it again for TASK"
+            start(TaskContext(corrected, note.takeIf { corrected != wrong }))
+        }
+        _ui.update { it.copy(heard = corrected) }
+    }
+
+    private fun ignored(text: String) = notice("Heard \u201C$text\u201D. Say what to do, like \u201COpen WhatsApp\u201D.")
+
+    fun answerConfirmation(allow: Boolean) {
+        pendingConfirmation?.complete(allow)
+    }
+
+    fun stopTask() {
+        if (!isTaskRunning) return
+        switchJob?.cancel()
+        taskJob?.cancel()
+        _ui.update { it.copy(state = AgentState.Interrupted, notice = null) }
+    }
+
+    private fun isDirect(text: String): Boolean =
+        CommandRouter(ScreenAgentService.connected.value?.apps().orEmpty()).route(text) != null
+
+    private fun replaceWith(task: TaskContext) {
+        switchJob?.cancel()
+        _ui.update { it.copy(state = AgentState.Interrupted) }
+        switchJob = scope.launch {
+            taskJob?.cancelAndJoin()
+            start(task)
+        }
+    }
+
+    private fun amend(text: String) {
+        val task = current ?: return
+        task.amend(text)
+        switchJob?.cancel()
+        _ui.update { it.copy(state = AgentState.Interrupted) }
+        switchJob = scope.launch {
+            taskJob?.cancelAndJoin()
+            start(task)
+        }
+    }
+
+    private fun start(task: TaskContext) {
+        val service = ScreenAgentService.connected.value?.takeIf { it.isAlive }
+            ?: return notice("Android disconnected screen access. Turn Tapprentice off and on in Accessibility settings.")
+        current = task
+        val request = LastRequest(task.goal, System.currentTimeMillis())
+        last = request
+        remember("User: ${task.goal}")
+        val mode = _ui.value.mode
+        _ui.update { it.copy(task = task.goal, state = AgentState.Observing, steps = if (task.history.isEmpty()) emptyList() else it.steps) }
+        micIdleJob?.cancel()
+        val previous = taskJob
+        taskJob = scope.launch {
+            previous?.join()
+            val startedAt = System.currentTimeMillis()
+            var outcome: AgentOutcome? = null
+            var error: String? = null
+            try {
+                warmUpJob?.join()
+                geminiBrain.startTask()
+                val loop = AgentLoop(
+                    screen = service,
+                    brain = geminiBrain,
+                    user = user,
+                    policy = policy,
+                    now = { LocalDateTime.now().format(CLOCK) },
+                )
+                outcome = loop.run(task, mode)
+                remember("Result: ${outcome.message}")
+                request.result = outcome.message.take(MAX_REMEMBERED_CHARS)
+                setState(if (outcome is AgentOutcome.Failed) AgentState.Failed(outcome.message) else AgentState.Completed(outcome.message))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Task failed", e)
+                error = e.message ?: "Something went wrong."
+                setState(AgentState.Failed(error))
+            } finally {
+                pendingAnswer = null
+                pendingConfirmation = null
+                runLog.record(task, mode, outcome, error, System.currentTimeMillis() - startedAt, geminiBrain.stats)
+                closeMicWhenIdle()
+            }
+        }
+    }
+
+    /** Opens the connection now, so the first step does not wait for it and a bad key shows at once. */
+    private fun connect() {
+        warmUpJob?.cancel()
+        warmUpJob = scope.launch(Dispatchers.Default) {
+            val startedAt = System.currentTimeMillis()
+            try {
+                geminiBrain.prepare()
+                Log.i(TAG, "Gemini ready in ${System.currentTimeMillis() - startedAt} ms")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not prepare Gemini", e)
+                notice(e.message)
+            }
+        }
+    }
+
+    private val user = object : UserPort {
+        override fun onState(state: AgentState) = setState(state)
+        override fun onStep(line: String) = _ui.update { it.copy(steps = (it.steps + line).takeLast(30)) }
+
+        override suspend fun confirm(request: ConfirmationRequest): Boolean {
+            Log.i(TAG, "Waiting for approval")
+            return CompletableDeferred<Boolean>().also { pendingConfirmation = it }.await().also { pendingConfirmation = null }
+        }
+
+        override suspend fun ask(question: String): String {
+            remember("Tapprentice asked: $question")
+            return CompletableDeferred<String>().also { pendingAnswer = it }.await().also { pendingAnswer = null; remember("User: $it") }
+        }
+    }
+
+    // ── Microphone ────────────────────────────────────────────────────────────
+
+    fun toggleListening() = if (micJob?.isActive == true) stopListening() else startListening()
+
+    /** Runs a recording through the same path as the microphone, for testing without making a sound. */
+    fun hearRecording(wav: File) {
+        if (_ui.value.active) startListening(RecordedSpeech(wav))
+    }
+
+    private fun startListening(source: SpeechSource = MicrophoneSpeech()) {
+        if (ScreenAgentService.connected.value?.isUserBusy() == true) return notice("The microphone stays off during calls.")
+        if (!canListen()) return notice("Voice needs the microphone permission. Allow it in Tapprentice.")
+        justAsked = !isTaskRunning
+        _ui.update { it.copy(listening = true, transcribing = false, notice = null, choices = emptyList()) }
+        micJob = scope.launch {
+            try {
+                voice.listen(source, object : VoiceEvents {
+                    override fun onSpeechStart() { scope.launch { micIdleJob?.cancel(); onScreen = readScreenWords() } }
+                    override fun onSpeechEnd() { scope.launch { _ui.update { it.copy(transcribing = it.listening) } } }
+                    override fun onText(text: String) { scope.launch { heard(text) } }
+                }, transcribe = ::transcribe)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Listening failed", e)
+                notice(e.message)
+            } finally {
+                if (micJob === coroutineContext[Job]) _ui.update { it.copy(listening = false, transcribing = false) }
+            }
+        }
+        closeMicWhenIdle()
+    }
+
+    private class ScreenWords(val app: String, val labels: List<String>)
+
+    /** Names on the screen are often what the user is about to say. Private screens are left out. */
+    private fun readScreenWords(): Deferred<ScreenWords> = scope.async(Dispatchers.Default) {
+        val screen = runCatching { ScreenAgentService.connected.value?.observe() }.getOrNull()
+        if (screen == null || policy.offLimits(screen) != null) return@async ScreenWords("", emptyList())
+        // Plain text counts too: the name being corrected is often in a title or a list.
+        val labels = screen.elements.filter { it.hasReadableLabel && !it.password && !it.scrollable }
+            .flatMap { it.label.split(" \u00B7 ", " - ") }.map { it.trim().take(MAX_LABEL) }.filter { it.length > 1 }.distinct().take(MAX_LABELS)
+        ScreenWords(screen.appLabel, labels)
+    }
+
+    private suspend fun speechContext(screen: Deferred<ScreenWords>?): SpeechContext {
+        val words = withTimeoutOrNull(SCREEN_WORDS_MILLIS) { screen?.await() }
+        val apps = withContext(Dispatchers.Default) { ScreenAgentService.connected.value?.apps().orEmpty() }
+        return SpeechContext(apps, words?.app.orEmpty(), words?.labels.orEmpty(), withContext(Dispatchers.Main) { recent.toList() }, settings.learned)
+    }
+
+    /** Null when Gemini can't be reached. The user is told, and nothing is carried out. */
+    private suspend fun transcribe(samples: FloatArray): String? {
+        val startedAt = System.currentTimeMillis()
+        if (ScreenAgentService.connected.value == null) return null
+        val context = speechContext(onScreen)
+        val transcript = try {
+            withTimeoutOrNull(HEARING_MILLIS) { geminiEars.hear(samples, context, withContext(Dispatchers.Main) { earlier() }) }
+        } catch (e: GeminiException) {
+            Log.w(TAG, "Gemini could not transcribe: ${e.message}")
+            null
+        }
+        Log.i(TAG, "Gemini ${if (transcript == null) "gave no transcript" else "heard ${samples.size / 16} ms of speech"} in ${System.currentTimeMillis() - startedAt} ms")
+        correctedFrom = transcript?.before
+        about = transcript?.about ?: FollowUp.NewRequest
+        if (transcript == null) {
+            _ui.update { it.copy(transcribing = false) }
+            notice("I can't reach Gemini to understand speech. Check the internet connection.")
+        }
+        return transcript?.text
+    }
+
+    private fun remember(line: String) {
+        recent += line.replace(Regex("\\s+"), " ").take(MAX_REMEMBERED_CHARS)
+        while (recent.size > MAX_REMEMBERED) recent.removeFirst()
+    }
+
+    private fun trace(text: () -> String) {
+        if (Log.isLoggable(REPLY_TAG, Log.VERBOSE)) Log.v(REPLY_TAG, text())
+    }
+
+    private fun stopListening() {
+        micIdleJob?.cancel()
+        micJob?.cancel()
+        micJob = null
+        _ui.update { it.copy(listening = false, transcribing = false) }
+    }
+
+    private fun heard(raw: String) {
+        val misheard = correctedFrom?.let { " (I first heard \u201C$it\u201D)" }.orEmpty()
+        correctedFrom = null
+        val relation = about
+        about = FollowUp.NewRequest
+        _ui.update { it.copy(transcribing = false, notice = null) }
+        val service = ScreenAgentService.connected.value ?: return
+        if (!_ui.value.listening) return
+        if (service.isUserBusy()) return stopListening()
+        val answering = pendingAnswer?.isActive == true || pendingConfirmation?.isActive == true
+        val repair = SpeechRepair(service.apps())
+        val said = if (answering) Heard(SpeechRepair.tidy(raw)) else repair.repairKeepingCase(raw)
+        if (Log.isLoggable(REPLY_TAG, Log.VERBOSE)) Log.v(REPLY_TAG, "HEARD: $raw => $said")
+        when {
+            said.text.isEmpty() -> Unit
+            answering || CommandRouter.isStop(said.text) -> submit(said.text)
+            said.choices.isNotEmpty() && !isTaskRunning -> _ui.update { it.copy(choices = said.choices, heard = said.text, notice = null) }
+            // "It's actually Sharan" does not sound like a command, but it is one after a request.
+            relation is FollowUp.Correction -> {
+                justAsked = false
+                redo(relation.request)
+            }
+            relation is FollowUp.NotForAssistant && !justAsked -> if (!isTaskRunning) ignored(said.text)
+            earlier() != null -> {
+                justAsked = false
+                if (isTaskRunning && isDirect(said.text)) replaceWith(TaskContext(said.text)) else carryOut(said.text)
+                _ui.update { it.copy(heard = said.text + misheard) }
+            }
+            justAsked || TaskIntent.soundsLikeRequest(said.text, isTaskRunning) -> {
+                justAsked = false
+                submit(said.text)
+                _ui.update { it.copy(heard = said.text + misheard) }
+            }
+            !isTaskRunning -> ignored(said.text)
+        }
+        if (!isTaskRunning) closeMicWhenIdle()
+    }
+
+    /** The microphone stays open during a task so it can be interrupted, then closes itself. */
+    private fun closeMicWhenIdle() {
+        micIdleJob?.cancel()
+        micIdleJob = scope.launch {
+            delay(MIC_IDLE_MILLIS)
+            _ui.first { !it.transcribing }
+            if (!isTaskRunning) stopListening()
+        }
+    }
+
+    private fun http() = HttpClient(OkHttp) {
+        engine {
+            config {
+                connectTimeout(5, TimeUnit.SECONDS)
+                readTimeout(20, TimeUnit.SECONDS)
+                callTimeout(25, TimeUnit.SECONDS)
+                retryOnConnectionFailure(true)
+            }
+        }
+    }
+
+    private fun setState(state: AgentState) = _ui.update { it.copy(state = state) }
+    private fun notice(text: String?) = _ui.update { it.copy(notice = text ?: "Something went wrong.") }
+
+    private companion object {
+        const val TAG = "ScreenAgentSession"
+        /** Logs screen text, so it stays silent until a developer sets this tag to VERBOSE. */
+        const val REPLY_TAG = "ScreenAgentReply"
+        const val MAX_REMEMBERED = 12
+        const val MAX_REMEMBERED_CHARS = 160
+        const val MAX_LABELS = 100
+        const val FOLLOW_UP_MILLIS = 3 * 60_000L
+        const val MAX_LABEL = 40
+        const val SCREEN_WORDS_MILLIS = 400L
+        const val HEARING_MILLIS = 7_000L
+        const val MIC_IDLE_MILLIS = 8_000L
+        val SPOKEN_YES = setOf("yes", "yeah", "yep", "ok", "okay", "allow", "do it", "send it", "go ahead", "confirm")
+        val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd'T'HH:mm", Locale.ENGLISH)
+    }
+}

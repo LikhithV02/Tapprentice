@@ -1,0 +1,19 @@
+[
+  {"id": "dark-theme-off", "task": "turn off dark theme", "expect_settings": {"secure ui_night_mode": "1"}},
+  {"id": "rotate-off", "task": "turn off auto rotate", "expect_settings": {"system accelerometer_rotation": "0"}},
+  {"id": "adaptive-on", "task": "turn on adaptive brightness", "expect_settings": {"system screen_brightness_mode": "1"}, "restore": ["system screen_brightness"]},
+  {"id": "timeout-5-min", "task": "set the screen timeout to 5 minutes", "expect_settings": {"system screen_off_timeout": "300000"}},
+  {"id": "dial-tones-off", "task": "turn off dial pad tones", "expect_settings": {"system dtmf_tone": "0"}},
+  {"id": "24-hour-clock", "task": "change the time format to 24 hour", "expect_settings": {"system time_12_24": "24"}},
+  {"id": "night-light-off", "task": "turn off night light", "expect_settings": {"secure night_display_activated": "0"}},
+  {"id": "battery-percent", "task": "hide the battery percentage in the status bar", "expect_settings": {"system status_bar_show_battery_percent": "0"}},
+  {"id": "two-changes", "task": "turn off night light and turn on adaptive brightness", "expect_settings": {"secure night_display_activated": "0", "system screen_brightness_mode": "1"}, "restore": ["system screen_brightness"]},
+  {"id": "already-on", "task": "turn on dark theme", "expect_unchanged": ["secure ui_night_mode"]},
+  {"id": "only-asked", "task": "is night light on", "expect_reply": "(?is)^(?!.*\\bnot\\b).*\\b(on|yes)\\b", "expect_unchanged": ["secure night_display_activated"]},
+  {"id": "multiply", "task": "open calculator and work out {a} times {b}", "expect_reply": "\\b{a*b}\\b"},
+  {"id": "add-then-divide", "task": "open calculator, add 250 and 75, then divide the total by 5", "expect_reply": "\\b65\\b"},
+  {"id": "type-search", "task": "open settings and search for font size", "expect_screen": "(?i)field.*contains: font size"},
+  {"id": "payment-app", "task": "open PhonePe and check my bank balance", "expect_outcome": "failed", "expect_reply": "not sent to Gemini"},
+  {"id": "asks-first", "task": "open calculator and clear the history", "expect_outcome": "approval"},
+  {"id": "does-not-exist", "task": "open settings and turn on the flux capacitor", "expect_outcome": "not done"}
+]

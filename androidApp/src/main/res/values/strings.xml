@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tapprentice</string>
+    <string name="screen_agent_description">Lets Tapprentice read the screen and tap, type and scroll for you while a session you started is running. The text on the screen is sent to Google\'s Gemini with your own API key. Screens of known payment, banking and trading apps are not sent.</string>
+</resources>

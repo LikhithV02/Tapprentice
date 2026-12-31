@@ -1,0 +1,48 @@
+# Tapprentice
+
+An Android app that operates your phone for you with Gemini, from a spoken or typed request. Chat, recorded tasks,
+Excel batches, scheduling and an iPhone app are planned. See the [design](docs/specs/2026-12-31-foundation-design.md).
+
+For personal use, with your own Gemini API key. There is no server and no account.
+
+## Before you use it
+
+- **It can see and control your phone** while a session is on. The text on your screen, your requests, your speech and
+  your app names go to Google's Gemini. With a free key, Google may use them to improve its products.
+- **It refuses to handle payments.** It won't open or read known payment, banking and trading apps, or pages that look like a
+  UPI PIN, card or checkout screen. It recognises English wording only and can miss one, so watch it near payments.
+- **WhatsApp bans numbers for automated or bulk messaging.** Sending always needs your tap.
+- It comes without warranty. See [LICENSE](LICENSE).
+
+## Build
+
+You need Android Studio and a phone with Android 8.1 or later.
+
+```
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+./gradlew :androidApp:assembleDebug
+```
+
+The APK is in `androidApp/build/outputs/apk/debug/`. Install it, add your Gemini key, turn on Tapprentice in
+Accessibility settings, and start a session.
+
+## Test
+
+```
+./gradlew :shared:testAndroidHostTest
+python3 benchmark/run.py --serial <device> --tasks actions.json
+```
+
+The second command runs real tasks on a connected phone and changes some of its settings, then puts them back.
+
+## Layout
+
+| Folder | Contents |
+|---|---|
+| `shared/` | Agent, safety rules, Gemini client and theme, for Android and iPhone |
+| `androidApp/` | Screen reading and tapping, floating panel, microphone, setup screen |
+| `iosApp/` | Not started |
+| `benchmark/` | Real tasks with checked results |
+| `docs/specs/` | Designs |
+
+The voice detector in `androidApp/src/main/assets/` is [Silero VAD](https://github.com/snakers4/silero-vad), MIT licence.
