@@ -60,6 +60,8 @@ class TaskContext(goal: String, val note: String? = null) {
     var goal: String = goal
         private set
     val history = mutableListOf<String>()
+    /** The steps that worked, for repeating the task. */
+    val recorded = mutableListOf<SavedStep>()
     var modelCalls = 0
     var modelMillis = 0L
     var steps = 0
@@ -71,6 +73,7 @@ class TaskContext(goal: String, val note: String? = null) {
     /** Replaces a request that was misheard. What was already done stays known. */
     fun revise(corrected: String) {
         goal = corrected
+        recorded.clear()
         history += "The user corrected the request to: $corrected. Steps above used the wrong words"
         amended = true
     }
@@ -126,6 +129,7 @@ class AgentLoop(
                 task.history += "$label failed: ${result.detail}"
                 return null
             }
+            record(task, action, view, result)
             user.onStep(label)
             return AgentOutcome.Done("$label.")
         }
@@ -140,7 +144,10 @@ class AgentLoop(
             val result = screen.perform(lead, EMPTY)
             markAction(task)
             task.history += if (result.ok) label else "$label failed: ${result.detail}"
-            if (result.ok) user.onStep(label)
+            if (result.ok) {
+                record(task, lead, EMPTY, result)
+                user.onStep(label)
+            }
             awaitApp(result)
         }
         return null
@@ -282,7 +289,7 @@ class AgentLoop(
             awaitApp(result)
             val after = observeWithRetry()
             val note = verify(liveAction, live, after, result)
-            if (note != null) task.ineffectiveActions++
+            if (note != null) task.ineffectiveActions++ else record(task, liveAction, live, result)
             task.history += if (note == null) label else "$label, but $note"
             user.onStep(if (note == null) label else "$label ($note)")
             if (note == null && TaskIntent.isWholeOf(task.goal, action)) return AgentOutcome.Done("$label.")
@@ -410,6 +417,10 @@ class AgentLoop(
             if (attempt < OBSERVE_TRIES - 1) delay(400)
         }
         return last
+    }
+
+    private fun record(task: TaskContext, action: AgentAction, on: ScreenSnapshot, result: ActionResult) {
+        SavedStep.of(action, on, result.expectPackage)?.let(task.recorded::add)
     }
 
     private fun markAction(task: TaskContext) {

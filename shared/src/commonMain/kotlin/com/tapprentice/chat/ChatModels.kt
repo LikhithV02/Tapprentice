@@ -1,5 +1,6 @@
 package com.tapprentice.chat
 
+import com.tapprentice.agent.SavedStep
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -32,6 +33,8 @@ data class Message(
     val task: TaskState? = null,
     val result: String = "",
     val steps: List<String> = emptyList(),
+    /** How a finished task was done, for repeating it. */
+    val recording: List<SavedStep> = emptyList(),
 )
 
 interface ChatStore {
@@ -46,7 +49,7 @@ interface ChatStore {
     suspend fun interruptRunning()
 }
 
-class TaskReport(val state: TaskState, val message: String, val steps: List<String>)
+class TaskReport(val state: TaskState, val message: String, val steps: List<String>, val recording: List<SavedStep> = emptyList())
 
 /** Carries out tasks on the phone. */
 interface PhoneAgent {

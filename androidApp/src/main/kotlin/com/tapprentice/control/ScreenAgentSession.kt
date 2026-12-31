@@ -168,7 +168,9 @@ class ScreenAgentSession(
     private fun tellChat(state: TaskState, message: String, only: TaskContext? = forChat?.task) {
         val waiting = forChat?.takeIf { it.task === only } ?: return
         forChat = null
-        waiting.onEnd(TaskReport(state, message, _ui.value.steps))
+        // Half a task is not worth repeating.
+        val recording = if (state == TaskState.DONE) waiting.task.recorded.toList() else emptyList()
+        waiting.onEnd(TaskReport(state, message, _ui.value.steps, recording))
     }
 
     fun endSession() {

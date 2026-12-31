@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -116,7 +117,11 @@ class MainActivity : ComponentActivity() {
             )
 
             Card {
-                KeyRow(hasKey) { settings.key = it; hasKey = it != null }
+                KeyRow(hasKey) { key ->
+                    if (key == null) settings.forgetKey()
+                    else if (!settings.saveKey(key)) Toast.makeText(this@MainActivity, "This phone could not store the key safely, so it was not saved.", Toast.LENGTH_LONG).show()
+                    hasKey = settings.key != null
+                }
                 if (names.isNotEmpty()) {
                     Row1("Names you corrected", names.takeLast(8).joinToString(", "), ok = false, action = "Forget") {
                         settings.learned = emptyList()
@@ -167,7 +172,7 @@ class MainActivity : ComponentActivity() {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text("Gemini API key", color = c.txt0, fontSize = 15.sp)
-                    Text("Saved on this phone only", color = c.green, fontSize = 13.sp)
+                    Text("Encrypted, on this phone only", color = c.green, fontSize = 13.sp)
                 }
                 PillButton("Remove", c.accent, c.accentDim) { onChange(null) }
             }

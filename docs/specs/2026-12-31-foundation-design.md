@@ -104,15 +104,15 @@ on delivery.
 Limits: page detection reads English only, and was written from typical wording rather than captured from real apps.
 It cannot see pages an app hides from accessibility services, but those can't be operated either.
 
-### 3. API key storage
+### 3. API key storage (built)
 
-The key is now a plain file in the app's private no-backup folder. It will be encrypted with a key held in the
-Android Keystore. It is never logged, exported or included in the APK.
+The key is encrypted with AES-256, using a key held in the Android Keystore. If the phone can't do that, the key is not
+saved at all. It is never logged, exported or included in the APK.
 
-### 4. Saved task format
+### 4. Saved task format (built)
 
-Every finished task is stored as a list of steps: the action, the control's role, label and id, the app, and the text
-typed. Screen positions are not stored. Stage 2 replays and adapts these steps, and stage 3 fills in their text per row.
+Every task finished from chat is stored as a list of steps: the action, the control's role, label and id, the app, and the text
+typed. Steps that failed or did nothing are left out, and so are screen positions. Stage 2 replays and adapts these steps, and stage 3 fills in their text per row.
 
 ## Privacy
 

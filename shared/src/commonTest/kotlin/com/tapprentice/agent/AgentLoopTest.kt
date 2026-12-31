@@ -269,4 +269,25 @@ class AgentLoopTest {
         run(phone, brain, task = TaskContext("search for sharan", note = "Earlier this was done for the wrong words"))
         assertContains(brain.prompts.first(), "- Earlier this was done for the wrong words")
     }
+
+    @Test
+    fun onlyStepsThatWorkedAreSavedForRepeating() {
+        val field = UiElement(2, 2, "field", "Search", viewId = "app:id/query", bounds = Bounds(0, 200, 100, 290), editable = true)
+        val phone = FakePhone(screen(el(1, "Broken"), field)) { a -> if (a is AgentAction.Type) now = screen(el(1, "Broken"), field.copy(value = "lofi")) }
+        val task = TaskContext("open whatsapp and look for lofi")
+        run(phone, Script("do: tap #1", "do: type #2 lofi", "do: wait", "do: done ok"), task = task)
+        assertEquals(
+            listOf(SavedStep("open_app", text = "WhatsApp"), SavedStep("type", "app", "field", "Search", "app:id/query", "lofi")),
+            task.recorded,
+        )
+    }
+
+    @Test
+    fun savedStepsSurviveStorageAndNeverHoldSecrets() {
+        val steps = listOf(SavedStep("tap", "a.b", "button", "Say \"hi\"\n₹", "a:id/x"), SavedStep("type", "a.b", "field", "To", text = "Asha", submit = true), SavedStep("home"))
+        assertEquals(steps, SavedStep.decode(SavedStep.encode(steps)))
+        assertEquals(emptyList(), SavedStep.decode(""))
+        val otp = UiElement(1, 1, "field", "Enter OTP", bounds = Bounds(0, 0, 9, 9), editable = true)
+        assertNull(SavedStep.of(AgentAction.Type(1, "482913", false), screen(otp), null))
+    }
 }

@@ -2,6 +2,7 @@ package com.tapprentice.data
 
 import androidx.room.RoomDatabase
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import com.tapprentice.agent.SavedStep
 import com.tapprentice.agent.nowMillis
 import com.tapprentice.chat.Chat
 import com.tapprentice.chat.ChatStore
@@ -26,11 +27,11 @@ class RoomChatStore(builder: RoomDatabase.Builder<ChatDatabase>) : ChatStore {
 
     private fun message(r: MessageRow) = Message(
         r.id, r.chatId, Role.valueOf(r.role), r.text, r.at, r.modelSteps, r.callId, r.task?.let(TaskState::valueOf), r.result,
-        r.steps.split('\n').filter { it.isNotEmpty() },
+        r.steps.split('\n').filter { it.isNotEmpty() }, SavedStep.decode(r.recording),
     )
 
     private fun row(m: Message) = MessageRow(
         m.id, m.chatId, m.role.name, m.text, m.at, m.modelSteps, m.callId, m.task?.name, m.result,
-        m.steps.joinToString("\n") { it.replace('\n', ' ') },
+        m.steps.joinToString("\n") { it.replace('\n', ' ') }, if (m.recording.isEmpty()) "" else SavedStep.encode(m.recording),
     )
 }

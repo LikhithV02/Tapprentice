@@ -133,7 +133,7 @@ class ChatController(
         val problem = phone.run(message.text) { report ->
             scope.launch {
                 saved?.join()
-                store.update(message.copy(task = report.state, result = report.message, steps = report.steps))
+                store.update(message.copy(task = report.state, result = report.message, steps = report.steps, recording = report.recording))
             }
         }
         if (problem != null) {

@@ -1,5 +1,6 @@
 package com.tapprentice.chat
 
+import com.tapprentice.agent.SavedStep
 import com.tapprentice.gemini.ChatEvent
 import com.tapprentice.gemini.ChatJson
 import com.tapprentice.gemini.ChatModel
@@ -183,8 +184,9 @@ class ChatTest {
         assertEquals(listOf("Open Maps"), phone.goals)
         assertEquals(TaskState.RUNNING, store.all.value.last().task)
         assertFalse(c.startTask(store.all.value.last()), "a card starts once")
-        phone.end(TaskReport(TaskState.DONE, "Opened Maps.", listOf("Opened Maps")))
+        phone.end(TaskReport(TaskState.DONE, "Opened Maps.", listOf("Opened Maps"), listOf(SavedStep("open_app", text = "Maps"))))
         assertEquals(TaskState.DONE, store.all.value.last().task)
+        assertEquals("open_app", store.all.value.last().recording.single().action)
         c.send("did it work?")
         assertContains(model.histories.last().toString(), "Opened Maps.")
     }

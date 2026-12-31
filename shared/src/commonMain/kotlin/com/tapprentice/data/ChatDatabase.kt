@@ -34,6 +34,8 @@ data class MessageRow(
     val result: String,
     /** One per line. */
     val steps: String,
+    /** SavedStep as JSON. */
+    val recording: String,
 )
 
 @Dao
