@@ -33,8 +33,8 @@ shared/                  Kotlin Multiplatform, used by Android and iPhone
     agent/               The observe, plan, act, verify loop, commands and safety rules
     gemini/              Gemini client, step picking, speech to text
     ui/theme/            Colours, light and dark
-    chat/                (to build) sessions, messages, chat screens
-    data/                (to build) on-device database
+    chat/                Conversations, task cards, chat screens
+    data/                On-device database
   commonTest/            Tests for all of the above
 androidApp/              Android only
   control/               Accessibility service, floating panel, session
@@ -56,9 +56,9 @@ accessibility service, the panel and their tests.
 Left behind: Gemma, document search, the model downloader and the 287 MB offline speech model. Voice therefore
 needs internet. A 0.6 MB detector still runs on the phone, so silence is never uploaded.
 
-## Still to build in this stage
+## Parts of this stage
 
-### 1. Chat
+### 1. Chat (built)
 
 - A list of sessions, and a conversation screen with streaming replies. Text only in this stage.
 - Sessions, messages and task results are stored in a database on the phone, and can be deleted.
@@ -66,6 +66,9 @@ needs internet. A 0.6 MB detector still runs on the phone, so silence is never u
   with **Start** and **Cancel**, and nothing on the phone is touched before Start.
 - Start opens the floating panel. The panel shows each step and always has **Stop**.
 - When the task ends, its steps and result are added to the same conversation, so the next message can refer to them.
+- Requests are sent with `store: false`, so the app keeps Gemini's own reply steps, with their signatures, and sends
+  them back on each turn. A long chat sends only about its last 60 messages.
+- Sending another message without pressing Start counts as Cancel. A stopped reply keeps the words written so far.
 - Without screen access, chat still works and the task card explains how to turn it on.
 - Text read from other apps is data. It never starts a task, and it cannot change the goal.
 

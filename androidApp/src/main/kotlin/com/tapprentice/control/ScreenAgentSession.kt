@@ -24,6 +24,10 @@ import com.tapprentice.agent.SpeechRepair
 import com.tapprentice.agent.TaskContext
 import com.tapprentice.agent.TaskIntent
 import com.tapprentice.agent.UserPort
+import com.tapprentice.chat.PhoneAgent
+import com.tapprentice.chat.TaskReport
+import com.tapprentice.chat.TaskState
+import com.tapprentice.geminiHttp
 import com.tapprentice.settings.AgentSettings
 import com.tapprentice.voice.MicrophoneSpeech
 import com.tapprentice.voice.RecordedSpeech
@@ -41,20 +45,20 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 data class SessionUi(
     val active: Boolean = false,
@@ -80,7 +84,7 @@ class ScreenAgentSession(
     private val context: Context,
     private val runLog: AgentRunLog,
     val settings: AgentSettings,
-) {
+) : PhoneAgent {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _ui = MutableStateFlow(SessionUi())
     val ui: StateFlow<SessionUi> = _ui.asStateFlow()
@@ -89,7 +93,7 @@ class ScreenAgentSession(
     private var switchJob: Job? = null
     private var warmUpJob: Job? = null
     private val policy = SafetyPolicy(context.packageName)
-    private val geminiApi = GeminiHttpApi(http(), { Log.w(TAG, it) }) { settings.key }
+    private val geminiApi = GeminiHttpApi(geminiHttp(longReplies = false), { Log.w(TAG, it) }) { settings.key }
     private val geminiEars = GeminiEars(geminiApi, ::trace)
     private val geminiBrain = GeminiBrain(
         api = geminiApi,
@@ -115,6 +119,12 @@ class ScreenAgentSession(
     private var pendingConfirmation: CompletableDeferred<Boolean>? = null
     private var pendingAnswer: CompletableDeferred<String>? = null
 
+    /** The task that chat is waiting for. It stays the same task when the user corrects it from the panel. */
+    private class ChatTask(val task: TaskContext, val onEnd: (TaskReport) -> Unit)
+    private var forChat: ChatTask? = null
+    private var openedByChat = false
+    override val ready: StateFlow<Boolean> = ScreenAgentService.connected.map { it != null }.stateIn(scope, SharingStarted.Eagerly, false)
+
     private val isTaskRunning: Boolean get() = taskJob?.isActive == true || switchJob?.isActive == true
 
     fun canListen(): Boolean =
@@ -131,8 +141,40 @@ class ScreenAgentSession(
         return true
     }
 
+    override fun run(goal: String, onEnd: (TaskReport) -> Unit): String? {
+        if (isTaskRunning) return "Another task is still running. Stop it first."
+        if (!_ui.value.active) {
+            if (!startSession(AgentMode.ACT)) return "Turn on screen access for Tapprentice first."
+            openedByChat = true
+        }
+        _ui.update { it.copy(mode = AgentMode.ACT) }
+        val task = TaskContext(goal)
+        forChat = ChatTask(task, onEnd)
+        switchJob = scope.launch {
+            // The agent never works on its own screen, so let the app leave first.
+            withTimeoutOrNull(LEAVING_MILLIS) {
+                while (ScreenAgentService.connected.value?.observe()?.packageName.let { it == null || it == context.packageName }) delay(100)
+            }
+            start(task)
+        }
+        return null
+    }
+
+    /** Back in the app after a task from chat: the result is in the conversation, and the panel would only cover it. */
+    fun onAppOpened() {
+        if (openedByChat && !isTaskRunning) endSession()
+    }
+
+    private fun tellChat(state: TaskState, message: String, only: TaskContext? = forChat?.task) {
+        val waiting = forChat?.takeIf { it.task === only } ?: return
+        forChat = null
+        waiting.onEnd(TaskReport(state, message, _ui.value.steps))
+    }
+
     fun endSession() {
         if (!_ui.value.active) return
+        tellChat(TaskState.STOPPED, "The session was ended.")
+        openedByChat = false
         switchJob?.cancel()
         warmUpJob?.cancel()
         taskJob?.cancel()
@@ -223,6 +265,7 @@ class ScreenAgentSession(
         if (!isTaskRunning) return
         switchJob?.cancel()
         taskJob?.cancel()
+        tellChat(TaskState.STOPPED, "You stopped it.")
         _ui.update { it.copy(state = AgentState.Interrupted, notice = null) }
     }
 
@@ -230,6 +273,7 @@ class ScreenAgentSession(
         CommandRouter(ScreenAgentService.connected.value?.apps().orEmpty()).route(text) != null
 
     private fun replaceWith(task: TaskContext) {
+        if (forChat?.task !== task) tellChat(TaskState.STOPPED, "You asked for something else instead.")
         switchJob?.cancel()
         _ui.update { it.copy(state = AgentState.Interrupted) }
         switchJob = scope.launch {
@@ -251,7 +295,11 @@ class ScreenAgentSession(
 
     private fun start(task: TaskContext) {
         val service = ScreenAgentService.connected.value?.takeIf { it.isAlive }
-            ?: return notice("Android disconnected screen access. Turn Tapprentice off and on in Accessibility settings.")
+        if (service == null) {
+            val why = "Android disconnected screen access. Turn Tapprentice off and on in Accessibility settings."
+            tellChat(TaskState.FAILED, why, task)
+            return notice(why)
+        }
         current = task
         val request = LastRequest(task.goal, System.currentTimeMillis())
         last = request
@@ -279,12 +327,19 @@ class ScreenAgentSession(
                 remember("Result: ${outcome.message}")
                 request.result = outcome.message.take(MAX_REMEMBERED_CHARS)
                 setState(if (outcome is AgentOutcome.Failed) AgentState.Failed(outcome.message) else AgentState.Completed(outcome.message))
+                val state = when (outcome) {
+                    is AgentOutcome.Done -> TaskState.DONE
+                    is AgentOutcome.Failed -> TaskState.FAILED
+                    is AgentOutcome.HandedBack -> TaskState.HANDED_BACK
+                }
+                tellChat(state, outcome.message, task)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Task failed", e)
                 error = e.message ?: "Something went wrong."
                 setState(AgentState.Failed(error))
+                tellChat(TaskState.FAILED, error, task)
             } finally {
                 pendingAnswer = null
                 pendingConfirmation = null
@@ -462,17 +517,6 @@ class ScreenAgentSession(
         }
     }
 
-    private fun http() = HttpClient(OkHttp) {
-        engine {
-            config {
-                connectTimeout(5, TimeUnit.SECONDS)
-                readTimeout(20, TimeUnit.SECONDS)
-                callTimeout(25, TimeUnit.SECONDS)
-                retryOnConnectionFailure(true)
-            }
-        }
-    }
-
     private fun setState(state: AgentState) = _ui.update { it.copy(state = state) }
     private fun notice(text: String?) = _ui.update { it.copy(notice = text ?: "Something went wrong.") }
 
@@ -487,6 +531,7 @@ class ScreenAgentSession(
         const val MAX_LABEL = 40
         const val SCREEN_WORDS_MILLIS = 400L
         const val HEARING_MILLIS = 7_000L
+        const val LEAVING_MILLIS = 3_000L
         const val MIC_IDLE_MILLIS = 8_000L
         val SPOKEN_YES = setOf("yes", "yeah", "yep", "ok", "okay", "allow", "do it", "send it", "go ahead", "confirm")
         val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd'T'HH:mm", Locale.ENGLISH)

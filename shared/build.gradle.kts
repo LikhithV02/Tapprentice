@@ -5,10 +5,11 @@ plugins {
     alias(libs.plugins.android.kmp.library)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 kotlin {
-    androidLibrary {
+    android {
         namespace = "com.tapprentice.shared"
         compileSdk = libs.versions.compileSdk.get().toInt()
         minSdk = libs.versions.minSdk.get().toInt()
@@ -31,8 +32,21 @@ kotlin {
             api(libs.coroutines.core)
             api(libs.ktor.core)
             api(libs.serialization.json)
+            implementation(libs.material.icons)
+            implementation(libs.room.runtime)
+            implementation(libs.sqlite.bundled)
         }
-        commonTest.dependencies { implementation(kotlin("test")) }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.ktor.mock)
+        }
         iosMain.dependencies { implementation(libs.ktor.darwin) }
     }
+}
+
+// Saved so that a later version can be checked against what is on people's phones.
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+
+dependencies {
+    listOf("kspAndroid", "kspIosArm64", "kspIosSimulatorArm64").forEach { add(it, libs.room.compiler) }
 }

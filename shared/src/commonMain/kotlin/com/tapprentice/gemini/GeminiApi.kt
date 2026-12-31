@@ -111,8 +111,8 @@ class GeminiHttpApi(
         const val DECISION_MODEL = "gemini-decision-2"
         const val TEXT_MODEL = "gemini-helium"
         const val SPEECH_MODEL = "gemini-transcribe-1"
-        private const val BASE = "https://generativelanguage.googleapis.com/v1beta"
-        private const val KEY_HEADER = "x-goog-api-key"
+        internal const val BASE = "https://generativelanguage.googleapis.com/v1beta"
+        internal const val KEY_HEADER = "x-goog-api-key"
         private const val RETRY_MILLIS = 300L
     }
 }

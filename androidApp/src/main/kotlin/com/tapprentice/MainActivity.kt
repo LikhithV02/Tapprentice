@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -50,12 +51,13 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.tapprentice.agent.AgentMode
+import com.tapprentice.chat.ui.ChatScreen
 import com.tapprentice.control.PillButton
 import com.tapprentice.control.ScreenAgentService
 import com.tapprentice.ui.theme.AppTheme
 import com.tapprentice.ui.theme.LocalAppColors
 
-/** Setup checklist and the switch that starts a session. Tasks are given in the floating panel. */
+/** Chat, with settings behind it. */
 class MainActivity : ComponentActivity() {
     private val session by lazy { app.session }
     private val settings by lazy { app.settings }
@@ -65,11 +67,27 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // The API key is not a login, so password managers should not offer to save it.
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-        setContent { AppTheme { Setup() } }
+        setContent {
+            AppTheme {
+                var inSettings by rememberSaveable { mutableStateOf(false) }
+                if (inSettings) {
+                    BackHandler { inSettings = false }
+                    Setup { inSettings = false }
+                } else {
+                    ChatScreen(app.chat, hasKey = settings.key != null, onSettings = { inSettings = true }, onTaskStarted = { moveTaskToBack(true) })
+                }
+            }
+        }
     }
 
+    override fun onResume() {
+        super.onResume()
+        session.onAppOpened()
+    }
+
+    /** What the agent needs, and a session without chat, for using the floating panel by voice. */
     @Composable
-    private fun Setup() {
+    private fun Setup(onBack: () -> Unit) {
         val c = LocalAppColors.current
         val ui by session.ui.collectAsState()
         val connected by ScreenAgentService.connected.collectAsState()
@@ -86,10 +104,13 @@ class MainActivity : ComponentActivity() {
             Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Tapprentice", color = c.accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Settings", color = c.accent, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                PillButton("Done", c.accent, c.accentDim, onClick = onBack)
+            }
             Text(
-                "Ask for something to be done on your phone, by voice or text. While a session is on, your requests, what the microphone hears, " +
-                    "the text on your screen and the names of your apps go to Google's Gemini with your own key. With a free key, " +
+                "Ask for something to be done on your phone, by voice or text. Your chats go to Google's Gemini with your own key. While a session is on, so do your requests, what the microphone hears, " +
+                    "the text on your screen and the names of your apps. With a free key, " +
                     "Google may use them to improve its products. You are asked before anything is sent, bought or deleted.",
                 color = c.txt1, fontSize = 14.sp, lineHeight = 20.sp,
             )
@@ -129,7 +150,7 @@ class MainActivity : ComponentActivity() {
 
             val ready = service != null && hasKey
             PillButton(
-                if (ui.active) "End session" else "Start session",
+                if (ui.active) "End session" else "Start session without chat",
                 if (ready || ui.active) c.surf0 else c.txt2, if (ready || ui.active) c.accent else c.surf3, Modifier.fillMaxWidth(),
             ) {
                 if (ui.active) session.endSession()
