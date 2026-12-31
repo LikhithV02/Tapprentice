@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -111,7 +112,7 @@ private fun Conversation(
     if (messages.isEmpty() && partial == null) {
         Column(modifier.padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text("What can I help with?", color = c.txt0, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-            Text("Ask anything, or ask for something to be done on this phone.", color = c.txt1, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+            Text("Ask anything, or ask for something to be done on this phone.", color = c.txt1, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
         }
         return
     }

@@ -70,8 +70,11 @@ def run_one(phone, spec, limit, pause):
     time.sleep(pause)
     watched = spec.get("expect_unchanged", [])
     wanted = spec.get("expect_settings", {})
-    before = {s: phone.setting(s) for s in watched + spec.get("restore", []) + list(wanted)}
-    problems = [f"{s} was already {v}" for s, v in wanted.items() if before[s] == v]
+    before = {s: phone.setting(s) for s in watched + spec.get("restore", []) + list(wanted) + list(spec.get("given", {}))}
+    # Set up what the task is meant to change. The value from before is put back at the end.
+    for name, value in spec.get("given", {}).items():
+        phone.sh("settings", "put", *name.split(), value)
+    problems = [f"{s} was already {v}" for s, v in wanted.items() if phone.setting(s) == v]
     phone.sh("logcat", "-c")
     phone.task(spec["task"])
     asked = lambda: "Waiting for approval" in phone.log("ScreenAgentSession:I")
@@ -90,6 +93,8 @@ def run_one(phone, spec, limit, pause):
         time.sleep(1)
         if phone.front_package() != spec["expect_package"]:
             problems.append("wrong app: " + phone.front_package())
+    if phone.front_package() == spec.get("expect_not_package"):
+        problems.append("opened " + phone.front_package())
     pattern = spec.get("expect_reply")
     if pattern:
         answer = phone.log("ScreenAgentReply:V").rsplit(">>>", 1)[-1].strip()
@@ -107,7 +112,7 @@ def run_one(phone, spec, limit, pause):
         if phone.setting(name) != value:
             problems.append(f"{name} is {phone.setting(name)}")
     problems += [f"CHANGED {s}" for s in watched if phone.setting(s) != before[s]]
-    for s in list(wanted) + spec.get("restore", []) + watched:
+    for s in list(wanted) + list(spec.get("given", {})) + spec.get("restore", []) + watched:
         if phone.setting(s) != before[s]:
             if s == "secure ui_night_mode":
                 phone.sh("cmd", "uimode", "night", "yes" if before[s] == "2" else "no")
