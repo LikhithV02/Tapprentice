@@ -1,0 +1,145 @@
+# Stage 2, record and repeat: design
+
+Date: 31 December 2026. Status: awaiting review. Builds on the [foundation](2026-12-31-foundation-design.md).
+
+## What it does
+
+You show Tapprentice a task once. It repeats the task later with different content, and copes when the app looks
+a little different. A saved task is called a **routine**.
+
+Example: you record sending "Your invoice is ready" to Rahul in WhatsApp, and mark the name and the message as parts that
+change. Later you say "send Asha the invoice message, say it's ready on Friday" and press Start.
+
+## First, a test
+
+Recording depends on apps telling accessibility services what the user tapped. Android does not promise that every app
+does, and apps built with Flutter or Compose may not. Before building anything else, a throwaway debug build counts how
+many taps, long presses and text changes are reported, on a real phone, in at least: Android Settings, WhatsApp, Gmail,
+Chrome, Google Calendar, a Compose app and a Flutter app. The phone's owner does the tapping. Only counts and control
+types are written down, never text.
+
+| Result | What we do |
+|---|---|
+| Nearly all taps are reported | Build as below |
+| Some apps report few | Build as below. The "What did you tap?" question covers those apps |
+| Most apps report few | Stop and rethink. Saving routines from finished chat tasks still works, because the agent knows its own steps |
+
+## Recording
+
+1. **Record a task** is in the chat menu. It explains in two lines what is recorded, then leaves the app.
+2. The floating panel shows a red dot, the number of steps, **Pause** and **Finish**. The agent does nothing meanwhile.
+3. Each thing you do becomes a `SavedStep`: the action and what the control is, never where it was.
+
+| You do | What is kept |
+|---|---|
+| Open an app | The app |
+| Tap or long-press | The control's role, label and id |
+| Type | Only the final text of the field, once you move on |
+| Flip a switch | The state you left it in, so a repeat sets it on or off and never just toggles it |
+| Scroll | Nothing. A repeat scrolls by itself until it finds the next control |
+| Press Back or Home | That step |
+
+The label has to be read before the tap changes the screen, so the latest screen is kept in memory while recording and
+replaced each time it changes. It is never stored.
+
+**When a tap is not reported.** If the screen changes and no action explains it, the panel asks "What did you tap?" and
+lists the controls that were there. You choose one, or say it was not a step.
+
+**Never recorded:** passwords, PINs and codes. Payment, banking and trading apps, and payment pages, pause the recording
+until you leave them, and the panel says so. Calls pause it too.
+
+## Review
+
+Nothing is saved, and nothing is sent to Gemini, until you have seen the steps.
+
+- The steps are listed in plain words: *Open WhatsApp. Tap "Rahul". Type "Your invoice is ready" in Message. Tap Send.*
+- You can delete a step and give the routine a name.
+- Tap any text to mark it as **changes each time**, and name it, such as *contact* or *message*. Text you typed is suggested
+  first. The recorded value stays as the example.
+- A marked name is replaced everywhere it appears, so "Rahul" as the search text and "Rahul" as the result stay in step.
+
+A finished phone task in chat gets a **Save as routine** button that opens the same review. It uses the steps stored
+since stage 1.
+
+## Running
+
+- From the **Routines** list: fill in the parts that change, press Start.
+- From chat: Gemini knows the names of your routines and of their parts, but not the recorded values or steps. It can
+  propose one through a second tool, `run_routine(name, values)`. The card shows the routine and every value in full, and
+  nothing happens before Start.
+
+For each step:
+
+1. **Find the control** on the current screen by id, role and label, with your values filled in. In a list row, such as a
+   chat with its last message, only the name has to match. Two equal matches count as not found.
+2. **Not there?** Wait for the screen to settle, then scroll to look for it.
+3. **Still not there?** Gemini takes over for that one step. It gets the routine's name, the step in words and the screen,
+   and at most 6 moves. Then the recorded steps carry on.
+4. **Do it and check it worked**, with the same rules as any other task.
+
+When every control is found, a run needs no Gemini calls, so it is fast and works offline.
+
+If Gemini found a different way, the result offers **Remember this way**. A routine never changes without being asked.
+
+## Guardrails
+
+- Every step goes through `SafetyPolicy` on the live screen, as in stage 1. Having recorded a step does not approve it.
+- **Send, delete, call and post still need Allow, every time.** The panel shows the real recipient and message.
+- Payment screens end the run.
+- If the step before a Send had to be worked out by Gemini, the panel says so beside Allow.
+- One run at a time, for one set of values. Doing many rows is stage 3, and it keeps the approval.
+
+## How it is built
+
+| Part | Role |
+|---|---|
+| `shared/agent/StepRunner` | Taken out of `AgentLoop`: check the rules, find the control again, act, verify. Used by the agent and by routines, so there is one path to the screen |
+| `shared/routine/Recorder` | Turns events and screens into steps. Plain Kotlin, fed by a small `UserEvent` type |
+| `shared/routine/Routine` | Name, steps, and the parts that change |
+| `shared/routine/StepMatcher` | Finds the control for a step on a screen |
+| `shared/routine/RoutineRunner` | Runs the steps, and hands one to `AgentLoop` when needed |
+| `shared/routine/ui` | Routines list, review, values |
+| `androidApp/control` | Passes Android's events to the recorder, and shows the recording panel |
+
+`SavedStep` gains the state a switch was left in. The database goes to version 2 with a `routines` table, and existing
+chats are kept.
+
+## When something goes wrong
+
+| Problem | What happens |
+|---|---|
+| The app is not installed | Says so before starting |
+| A control can't be found, by Gemini either | Stops at that step, says which, and lists what was already done |
+| No internet when Gemini is needed | The same |
+| The app closes while recording | The recording is lost. It is only in memory until review |
+| You touch the phone during a run | The step is looked for again on the new screen. **Stop** ends the run |
+
+A stopped run is never continued or repeated by itself, because a message may already have been sent.
+
+## Not in this stage
+
+Excel files, schedules, conditions and loops, games and other apps without readable controls, drawing and other free
+gestures, and sharing routines.
+
+## Tests
+
+- **Recorder**: event sequences to steps, including unreported taps, corrected typing, secrets and payment pages.
+- **Matcher**: same screen, changed layout, changed id, changed label, a longer list, two people with the same name.
+- **Runner**: no model call when all is found, one step handed to Gemini and back, Allow before every send, a payment page
+  halfway, stopping.
+- **Database**: version 1 chats survive the upgrade.
+- **On a phone**: record and repeat three routines, without sending anything to anyone: a display setting, a calendar
+  event with a different title, and a note with different text. The same three again after the font size is changed.
+
+## Done when
+
+The three phone routines work with new values and with the larger font, at least two of them without any Gemini call, all
+tests pass, and the stage 1 benchmark still scores 15 of 17.
+
+## Decisions to confirm
+
+1. **Allow on every send**, also in routines you recorded yourself. This is slower for repeated messages, and it is what
+   stops a wrong match from messaging the wrong person.
+2. **Recordings stay on the phone until you save them.** Afterwards Gemini sees only routine names and part names, plus a
+   step when it has to help with it.
+3. **The app never changes a routine on its own.** You choose Remember this way.

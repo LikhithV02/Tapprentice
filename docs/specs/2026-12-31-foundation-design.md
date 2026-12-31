@@ -1,6 +1,6 @@
 # Tapprentice foundation: design
 
-Date: 31 December 2026. Status: design approved in chat, this document awaiting review.
+Date: 31 December 2026. Status: built. The benchmark scored 15 of 17 on a Motorola Edge 40 Neo.
 
 ## What Tapprentice is
 
@@ -20,7 +20,7 @@ Gemini API key, and the app talks to Gemini directly. It is not published on Goo
 Each stage gets its own spec.
 
 1. **Foundation** (this document): chat, the agent, stronger guardrails
-2. **Record and repeat**: show the agent a task once, and have it repeat the task with different content
+2. **[Record and repeat](2026-12-31-record-and-repeat-design.md)**: show the agent a task once, and have it repeat the task with different content
 3. **Batches from Excel**: a file of names, numbers and instructions becomes a reviewed list of tasks
 4. **Scheduling**: run a task at a set time
 5. **iPhone app**
