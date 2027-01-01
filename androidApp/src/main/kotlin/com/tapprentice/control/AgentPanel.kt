@@ -47,6 +47,7 @@ import com.tapprentice.agent.AgentState
 import com.tapprentice.ui.AppButton
 import com.tapprentice.ui.ControlShape
 import com.tapprentice.ui.IconAction
+import com.tapprentice.ui.Logo
 import com.tapprentice.ui.PanelShape
 import com.tapprentice.ui.Tone
 import com.tapprentice.ui.theme.AppTheme
@@ -76,6 +77,20 @@ fun AgentPanel(session: ScreenAgentSession, onFocusable: (Boolean) -> Unit, onDr
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            ui.comingUp?.let { coming ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Logo(40.dp)
+                    Text("${coming.name} starts in ${coming.seconds} ${if (coming.seconds == 1) "second" else "seconds"}", color = c.ink, style = t.cardTitle, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // As with Allow, a tap meant for the app below must not land here.
+                    var armed by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) { delay(600); armed = true }
+                    AppButton("Not now", Modifier.weight(1f), Tone.QUIET, enabled = armed) { session.answerComingUp(false) }
+                    AppButton("Start now", Modifier.weight(1f), enabled = armed) { session.answerComingUp(true) }
+                }
+                return@Column
+            }
             if (typing) {
                 // Only the text box, so it stays clear of the keyboard in landscape.
                 (state as? AgentState.AwaitingAnswer)?.let { Text(it.question, color = c.ink, style = t.body, maxLines = 2, overflow = TextOverflow.Ellipsis) }

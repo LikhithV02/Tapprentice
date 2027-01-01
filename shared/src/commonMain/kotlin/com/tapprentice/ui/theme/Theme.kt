@@ -59,7 +59,7 @@ private fun scheme(c: AppColors) = (if (c.isDark) darkColorScheme() else lightCo
     primary = c.action, onPrimary = c.onAction, primaryContainer = c.tint, onPrimaryContainer = c.ink,
     secondary = c.inkSoft, secondaryContainer = c.sunken, onSecondaryContainer = c.ink,
     background = c.page, onBackground = c.ink, surface = c.card, onSurface = c.ink,
-    surfaceVariant = c.sunken, onSurfaceVariant = c.inkSoft, surfaceContainer = c.card, surfaceContainerHigh = c.card, surfaceContainerLow = c.card,
+    surfaceVariant = c.sunken, onSurfaceVariant = c.inkSoft, surfaceContainer = c.card, surfaceContainerHigh = c.card, surfaceContainerLow = c.card, surfaceContainerHighest = c.sunken, tertiaryContainer = c.tint, onTertiaryContainer = c.ink,
     surfaceTint = c.card, outline = c.inkSoft, outlineVariant = c.line, error = c.stop, onError = c.onAction,
 )
 

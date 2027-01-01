@@ -78,7 +78,11 @@ data class SessionUi(
     val task: String = "",
     val steps: List<String> = emptyList(),
     val notice: String? = null,
+    /** A planned run is about to start. */
+    val comingUp: ComingUp? = null,
 )
+
+class ComingUp(val name: String, val seconds: Int)
 
 /**
  * One user-started session: a floating panel, an optional microphone, and at most one running task.
@@ -136,11 +140,11 @@ class ScreenAgentSession(
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     /** Call while Tapprentice is on screen: Android only grants background microphone use to services started then. */
-    fun startSession(mode: AgentMode, needsGemini: Boolean = true): Boolean {
+    fun startSession(mode: AgentMode, needsGemini: Boolean = true, fromBackground: Boolean = false): Boolean {
         val service = ScreenAgentService.connected.value?.takeIf { it.isAlive } ?: return false
         if (context.app.recording.isActive) return false
         _ui.value = SessionUi(active = true, mode = mode)
-        ScreenAgentForegroundService.start(context, microphone = canListen())
+        ScreenAgentForegroundService.start(context, microphone = canListen() && !fromBackground)
         service.showOverlay()
         scope.launch(Dispatchers.Default) { service.apps() } // reads the app names before the first command needs them
         connect(quiet = !needsGemini)
@@ -155,11 +159,60 @@ class ScreenAgentSession(
     override fun run(routine: Routine, values: Map<String, String>, onEnd: (TaskReport) -> Unit): String? =
         begin(TaskContext("Run ${routine.name}"), onEnd, needsGemini = false) { start(it, routine, values) }
 
-    private fun begin(task: TaskContext, onEnd: (TaskReport) -> Unit, needsGemini: Boolean, go: (TaskContext) -> Unit): String? {
+    /** Set while a planned run goes on, when nobody may be there to answer. */
+    private var unattended = false
+    private var goOn: CompletableDeferred<Boolean>? = null
+
+    fun runPlanned(routine: Routine, values: Map<String, String>, onEnd: (TaskReport) -> Unit): String? {
+        val wasOpen = _ui.value.active
+        val ended = { report: TaskReport ->
+            unattended = false
+            onEnd(report)
+            // It opened by itself, so it also goes by itself, once the result has been seen.
+            if (!wasOpen) scope.launch { delay(RESULT_MILLIS); if (!isTaskRunning) endSession() }
+            Unit
+        }
+        val problem = begin(TaskContext("Run ${routine.name}"), ended, needsGemini = false, fromBackground = true) { start(it, routine, values) }
+        unattended = problem == null
+        return problem
+    }
+
+    /** Why a planned run must wait, or null when the phone is free. */
+    suspend fun busyWith(): String? {
+        if (isTaskRunning) return "another task"
+        if (context.app.recording.isActive) return "a recording"
+        val service = ScreenAgentService.connected.value?.takeIf { it.isAlive } ?: return null
+        if (service.isUserBusy()) return "a call"
+        // Leaving a half made payment is as bad as touching it.
+        val front = service.observe() ?: return null
+        return if (front.packageName != context.packageName && policy.offLimits(front) != null) "something private" else null
+    }
+
+    /** True unless the user says no in time. */
+    suspend fun countDown(name: String): Boolean {
+        val service = ScreenAgentService.connected.value?.takeIf { it.isAlive } ?: return true // the run then says what is wrong
+        val answer = CompletableDeferred<Boolean>().also { goOn = it }
+        service.showOverlay()
+        try {
+            for (left in COUNT_DOWN downTo 1) {
+                _ui.update { it.copy(comingUp = ComingUp(name, left)) }
+                withTimeoutOrNull(1_000) { answer.await() }?.let { return it }
+            }
+            return true
+        } finally {
+            goOn = null
+            _ui.update { it.copy(comingUp = null) }
+            if (!_ui.value.active) service.hideOverlay()
+        }
+    }
+
+    fun answerComingUp(start: Boolean) { goOn?.complete(start) }
+
+    private fun begin(task: TaskContext, onEnd: (TaskReport) -> Unit, needsGemini: Boolean, fromBackground: Boolean = false, go: (TaskContext) -> Unit): String? {
         if (isTaskRunning) return "Another task is still running. Stop it first."
         if (context.app.recording.isActive) return "Finish the recording first."
         if (!_ui.value.active) {
-            if (!startSession(AgentMode.ACT, needsGemini)) return "Turn on screen access for Tapprentice first."
+            if (!startSession(AgentMode.ACT, needsGemini, fromBackground)) return "Turn on screen access for Tapprentice first."
             openedByChat = true
         }
         _ui.update { it.copy(mode = AgentMode.ACT) }
@@ -400,12 +453,14 @@ class ScreenAgentSession(
 
         override suspend fun confirm(request: ConfirmationRequest): Boolean {
             Log.i(TAG, "Waiting for approval")
-            return CompletableDeferred<Boolean>().also { pendingConfirmation = it }.await().also { pendingConfirmation = null }
+            val answer = CompletableDeferred<Boolean>().also { pendingConfirmation = it }
+            return (if (unattended) withTimeoutOrNull(NO_ANSWER_MILLIS) { answer.await() } ?: false else answer.await()).also { pendingConfirmation = null }
         }
 
         override suspend fun ask(question: String): String {
             remember("Tapprentice asked: $question")
-            return CompletableDeferred<String>().also { pendingAnswer = it }.await().also { pendingAnswer = null; remember("User: $it") }
+            val answer = CompletableDeferred<String>().also { pendingAnswer = it }
+            return (if (unattended) withTimeoutOrNull(NO_ANSWER_MILLIS) { answer.await() } ?: "No answer. Stop here" else answer.await()).also { pendingAnswer = null; remember("User: $it") }
         }
     }
 
@@ -561,6 +616,9 @@ class ScreenAgentSession(
         const val SCREEN_WORDS_MILLIS = 400L
         const val HEARING_MILLIS = 7_000L
         const val LEAVING_MILLIS = 3_000L
+        const val COUNT_DOWN = 10
+        const val RESULT_MILLIS = 4_000L
+        const val NO_ANSWER_MILLIS = 2 * 60_000L
         const val MIC_IDLE_MILLIS = 8_000L
         val SPOKEN_YES = setOf("yes", "yeah", "yep", "ok", "okay", "allow", "do it", "send it", "go ahead", "confirm")
         val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd'T'HH:mm", Locale.ENGLISH)

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -57,6 +58,8 @@ enum class Tone {
     TINT,
     /** Only on workwear blue. */
     CHALK,
+    /** A second button on workwear blue. */
+    DEEP,
 }
 
 @Composable
@@ -67,6 +70,7 @@ fun AppButton(label: String, modifier: Modifier = Modifier, tone: Tone = Tone.PR
         tone == Tone.PRIMARY -> c.action to c.onAction
         tone == Tone.QUIET -> c.sunken to c.ink
         tone == Tone.TINT -> c.tint to c.action
+        tone == Tone.DEEP -> Color(0xFF16369A) to Color.White
         else -> c.chalk to Ink
     }
     Box(
@@ -116,6 +120,7 @@ fun AppField(
         OutlinedTextField(
             value, onChange, Modifier.fillMaxWidth().semantics { contentDescription = label }, textStyle = t.body, singleLine = singleLine, maxLines = maxLines, shape = ControlShape,
             placeholder = if (placeholder.isEmpty()) null else { { Text(placeholder, color = c.inkSoft, style = t.body) } },
+            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = c.card, unfocusedContainerColor = c.card),
             visualTransformation = visual, keyboardOptions = keyboard, keyboardActions = actions,
         )
     }

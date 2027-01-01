@@ -1,10 +1,14 @@
 package com.tapprentice
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.format.DateFormat
 import android.view.View
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -51,6 +55,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.tapprentice.agent.AgentMode
 import com.tapprentice.chat.ui.ChatScreen
 import com.tapprentice.control.ScreenAgentService
+import com.tapprentice.plan.ui.PlanEditor
+import com.tapprentice.plan.ui.PlannedScreen
 import com.tapprentice.routine.ui.ReviewScreen
 import com.tapprentice.routine.ui.RoutinesScreen
 import com.tapprentice.ui.AppButton
@@ -64,7 +70,7 @@ import com.tapprentice.ui.theme.AppTheme
 import com.tapprentice.ui.theme.LocalAppColors
 import com.tapprentice.ui.theme.LocalAppType
 
-private enum class Page { CHAT, SETTINGS, ROUTINES }
+private enum class Page { CHAT, SETTINGS, ROUTINES, PLANNED, PLAN }
 
 /** Chat, with routines and settings behind it. */
 class MainActivity : ComponentActivity() {
@@ -82,7 +88,17 @@ class MainActivity : ComponentActivity() {
                 var problem by remember { mutableStateOf<String?>(null) }
                 val draft by app.routines.draft.collectAsState()
                 val phoneReady by session.ready.collectAsState()
-                if (page != Page.CHAT) BackHandler { page = Page.CHAT }
+                // What the plan screen is about: a routine, and its plan when it is being changed.
+                var planRoutine by rememberSaveable { mutableStateOf(0L) }
+                var planId by rememberSaveable { mutableStateOf(0L) }
+                val leavePlan = { page = if (planId == 0L) Page.ROUTINES else Page.PLANNED }
+                val plans by app.plans.plans.collectAsState()
+                val routines by app.routines.routines.collectAsState()
+                val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+                val is24h = DateFormat.is24HourFormat(this)
+                var returns by remember { mutableIntStateOf(0) }
+                LifecycleResumeEffect(Unit) { returns++; onPauseOrDispose { } }
+                if (page != Page.CHAT) BackHandler { if (page == Page.PLAN) leavePlan() else page = if (page == Page.PLANNED) Page.ROUTINES else Page.CHAT }
                 val unsaved = draft
                 when {
                     unsaved != null -> {
@@ -97,6 +113,13 @@ class MainActivity : ComponentActivity() {
                         app.routines, phoneReady, problem,
                         onRecord = { problem = app.recording.start(); if (problem == null) moveTaskToBack(true) },
                         onSettings = { page = Page.SETTINGS }, onBack = { page = Page.CHAT }, onStarted = { moveTaskToBack(true) },
+                        planned = plans.groupingBy { it.routineId }.eachCount(), onPlanned = { page = Page.PLANNED }, onPlan = { planRoutine = it.id; planId = 0; page = Page.PLAN },
+                    )
+                    page == Page.PLANNED -> PlannedScreen(app.plans, routines, is24h, onOpen = { planRoutine = it.routineId; planId = it.id; page = Page.PLAN }, onBack = { page = Page.ROUTINES })
+                    page == Page.PLAN && routines.any { it.id == planRoutine } -> PlanEditor(
+                        app.plans, routines.first { it.id == planRoutine }, plans.firstOrNull { it.id == planId }, is24h,
+                        alarmProblem = remember(returns) { app.alarms.problem().takeUnless { app.alarms.mustAskToNotify } }, onFixAlarm = ::openAlarmSettings,
+                        beforeSave = { if (app.alarms.mustAskToNotify && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS) }, onDone = leavePlan,
                     )
                     else -> ChatScreen(
                         app.chat, hasKey = settings.key != null, onSettings = { page = Page.SETTINGS }, onTaskStarted = { moveTaskToBack(true) },
@@ -105,6 +128,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun openAlarmSettings() {
+        val full = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+        val page = if (full) Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", packageName, null)) else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        runCatching { startActivity(page) }
     }
 
     override fun onResume() {

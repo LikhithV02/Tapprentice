@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
 import com.tapprentice.chat.ChatStore
+import com.tapprentice.plan.PlanStore
 import com.tapprentice.routine.RoutineStore
 
 @Entity(tableName = "chats")
@@ -96,11 +97,42 @@ interface RoutineDao {
     suspend fun delete(id: Long)
 }
 
-@Database(entities = [ChatRow::class, MessageRow::class, RoutineRow::class], version = 3)
+@Entity(
+    tableName = "plans",
+    foreignKeys = [ForeignKey(RoutineRow::class, parentColumns = ["id"], childColumns = ["routineId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("routineId")],
+)
+data class PlanRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val routineId: Long,
+    /** Values, time, repeat and what to do when locked, as JSON. */
+    val spec: String,
+    val active: Boolean,
+    val handled: Long,
+    /** PlanResult as JSON, or empty. */
+    val last: String,
+)
+
+@Dao
+interface PlanDao {
+    @Query("SELECT * FROM plans ORDER BY id")
+    fun plans(): Flow<List<PlanRow>>
+
+    @Query("SELECT * FROM plans ORDER BY id")
+    suspend fun all(): List<PlanRow>
+
+    @Upsert suspend fun save(plan: PlanRow): Long
+
+    @Query("DELETE FROM plans WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Database(entities = [ChatRow::class, MessageRow::class, RoutineRow::class, PlanRow::class], version = 4)
 @ConstructedBy(ChatDatabaseConstructor::class)
 abstract class ChatDatabase : RoomDatabase() {
     abstract fun dao(): ChatDao
     abstract fun routineDao(): RoutineDao
+    abstract fun planDao(): PlanDao
 }
 
 @Suppress("NO_ACTUAL_FOR_EXPECT")
@@ -118,9 +150,17 @@ private val addRoutineCalls = object : Migration(2, 3) {
     }
 }
 
+private val addPlans = object : Migration(3, 4) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("CREATE TABLE IF NOT EXISTS `plans` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `routineId` INTEGER NOT NULL, `spec` TEXT NOT NULL, `active` INTEGER NOT NULL, `handled` INTEGER NOT NULL, `last` TEXT NOT NULL, FOREIGN KEY(`routineId`) REFERENCES `routines`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+        connection.execSQL("CREATE INDEX IF NOT EXISTS `index_plans_routineId` ON `plans` (`routineId`)")
+    }
+}
+
 /** Everything that is kept on the phone. */
 class Storage internal constructor(builder: RoomDatabase.Builder<ChatDatabase>) {
-    private val database = builder.setDriver(BundledSQLiteDriver()).setQueryCoroutineContext(Dispatchers.IO).addMigrations(addRoutines, addRoutineCalls).build()
+    private val database = builder.setDriver(BundledSQLiteDriver()).setQueryCoroutineContext(Dispatchers.IO).addMigrations(addRoutines, addRoutineCalls, addPlans).build()
     val chats: ChatStore = RoomChatStore(database.dao())
     val routines: RoutineStore = RoomRoutineStore(database.routineDao())
+    val plans: PlanStore = RoomPlanStore(database.planDao())
 }

@@ -35,6 +35,7 @@ kotlin {
             api(libs.coroutines.core)
             api(libs.ktor.core)
             api(libs.serialization.json)
+            api(libs.kotlinx.datetime)
             implementation(libs.material.icons)
             implementation(libs.room.runtime)
             implementation(libs.sqlite.bundled)

@@ -34,18 +34,8 @@ class ScreenAgentForegroundService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Screen agent", NotificationManager.IMPORTANCE_LOW)
         )
-        val end = PendingIntent.getService(
-            this, 0, Intent(this, ScreenAgentForegroundService::class.java).setAction(ACTION_END), PendingIntent.FLAG_IMMUTABLE
-        )
-        val notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Screen agent is on")
-            .setContentText("Tapprentice can see and operate your screen until you end the session.")
-            .setOngoing(true)
-            .addAction(0, "End session", end)
-            .build()
         try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(this), type)
         } catch (e: Exception) {
             Log.e("ScreenAgentFg", "Could not run in the foreground", e)
             session.endSession()
@@ -60,12 +50,31 @@ class ScreenAgentForegroundService : Service() {
         private const val ACTION_END = "com.tapprentice.control.END"
         private const val EXTRA_MIC = "mic"
 
+        private fun notification(context: Context) = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Screen agent is on")
+            .setContentText("Tapprentice can see and operate your screen until you end the session.")
+            .setOngoing(true)
+            .addAction(0, "End session", PendingIntent.getService(context, 0, Intent(context, ScreenAgentForegroundService::class.java).setAction(ACTION_END), PendingIntent.FLAG_IMMUTABLE))
+            .build()
+
         fun start(context: Context, microphone: Boolean) {
-            context.startForegroundService(Intent(context, ScreenAgentForegroundService::class.java).putExtra(EXTRA_MIC, microphone))
+            val intent = Intent(context, ScreenAgentForegroundService::class.java).putExtra(EXTRA_MIC, microphone)
+            try {
+                context.startForegroundService(intent)
+                Log.i("ScreenAgentFg", "Started in the foreground")
+            } catch (e: IllegalStateException) {
+                // Android may refuse this to a planned run. Screen access keeps the app alive without it, so only the notification is missing.
+                Log.w("ScreenAgentFg", "Not allowed in the foreground, going on without it: ${e.javaClass.simpleName}")
+                val shade = context.getSystemService(NotificationManager::class.java)
+                shade.createNotificationChannel(NotificationChannel(CHANNEL, "Screen agent", NotificationManager.IMPORTANCE_LOW))
+                shade.notify(NOTIFICATION_ID, notification(context))
+            }
         }
 
         fun stop(context: Context) {
             context.stopService(Intent(context, ScreenAgentForegroundService::class.java))
+            context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         }
     }
 }

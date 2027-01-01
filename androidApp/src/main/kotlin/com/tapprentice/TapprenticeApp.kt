@@ -1,27 +1,42 @@
 package com.tapprentice
 
 import android.app.Application
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.tapprentice.chat.ChatController
 import com.tapprentice.control.AgentRunLog
 import com.tapprentice.control.ScreenAgentSession
 import com.tapprentice.control.RecordingSession
 import com.tapprentice.data.openStorage
+import com.tapprentice.plan.Alarms
+import com.tapprentice.plan.AndroidPlanPhone
+import com.tapprentice.plan.PlanController
 import com.tapprentice.routine.RoutineController
 import com.tapprentice.gemini.GeminiChat
 import com.tapprentice.settings.AgentSettings
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 class TapprenticeApp : Application() {
+    val scope = MainScope()
     val settings by lazy { AgentSettings(this) }
     /** One session for the whole app: the screen, the floating panel and the services all share it. */
     val session by lazy { ScreenAgentSession(this, AgentRunLog(this), settings) }
     private val storage by lazy { openStorage(this) }
     val routines by lazy { RoutineController(MainScope(), storage.routines, session) }
+    val alarms by lazy { Alarms(this) }
+    val plans by lazy { PlanController(scope, storage.plans, { storage.routines.routines().first() }, AndroidPlanPhone(this, session, alarms), onImproved = routines::suggest) }
     val recording by lazy { RecordingSession(this, session) { routines.review(it) } }
     val chat by lazy {
         ChatController(
@@ -31,6 +46,24 @@ class TapprenticeApp : Application() {
             clock = { LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)) },
             routines = routines.routines, onImproved = routines::suggest,
         )
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Android tells only running apps about an unlock. Screen access keeps this one running. It comes from the system's
+        // interface, which counts as another app, and nobody else may send it.
+        ContextCompat.registerReceiver(this, object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                scope.launch {
+                    // In case the lock is still on its way out.
+                    val lock = getSystemService(KeyguardManager::class.java)
+                    withTimeoutOrNull(5_000) { while (lock.isKeyguardLocked) delay(200) }
+                    plans.check()
+                }
+            }
+        }, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_EXPORTED)
+        // After a force stop, no alarm is left.
+        plans.check()
     }
 }
 

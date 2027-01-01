@@ -60,7 +60,11 @@ import com.tapprentice.ui.theme.LocalAppType
 import com.tapprentice.ui.theme.Workwear
 
 @Composable
-fun RoutinesScreen(controller: RoutineController, phoneReady: Boolean, problem: String?, onRecord: () -> Unit, onSettings: () -> Unit, onBack: () -> Unit, onStarted: () -> Unit) {
+fun RoutinesScreen(
+    controller: RoutineController, phoneReady: Boolean, problem: String?, onRecord: () -> Unit, onSettings: () -> Unit, onBack: () -> Unit, onStarted: () -> Unit,
+    /** How many plans each routine has, by id. */
+    planned: Map<Long, Int>, onPlanned: () -> Unit, onPlan: (Routine) -> Unit,
+) {
     val c = LocalAppColors.current
     val t = LocalAppType.current
     val routines by controller.routines.collectAsState()
@@ -83,6 +87,7 @@ fun RoutinesScreen(controller: RoutineController, phoneReady: Boolean, problem: 
                 }
             }
             if (problem != null) item { Careful(problem) }
+            if (planned.isNotEmpty()) item { AppButton("Planned", Modifier.fillMaxWidth(), Tone.QUIET, onClick = onPlanned) }
             item { Text("Recordings stay on this phone. Passwords, codes and payments are left out.", color = c.inkSoft, style = t.small) }
             items(routines, key = { it.id }) { r ->
                 AppCard {
@@ -101,7 +106,10 @@ fun RoutinesScreen(controller: RoutineController, phoneReady: Boolean, problem: 
                             TextAction("Keep as it was", color = c.inkSoft) { controller.keepAsItWas(r.id) }
                         }
                     }
-                    if (open == r.id) RunForm(r, controller, phoneReady, onSettings, onStarted)
+                    if (open == r.id) {
+                        RunForm(r, controller, phoneReady, onSettings, onStarted)
+                        AppButton("Run at a set time", Modifier.fillMaxWidth(), Tone.QUIET) { onPlan(r) }
+                    }
                 }
             }
         }
@@ -110,7 +118,7 @@ fun RoutinesScreen(controller: RoutineController, phoneReady: Boolean, problem: 
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Delete this routine?") },
-            text = { Text("“${r.name}” will be removed from this phone. This can't be undone.") },
+            text = { Text("“${r.name}” will be removed from this phone" + (planned[r.id]?.let { ", with its $it ${if (it == 1) "plan" else "plans"}" } ?: "") + ". This can't be undone.") },
             confirmButton = { TextButton({ controller.delete(r.id); deleting = null }) { Text("Delete", color = c.stop) } },
             dismissButton = { TextButton({ deleting = null }) { Text("Keep") } },
         )

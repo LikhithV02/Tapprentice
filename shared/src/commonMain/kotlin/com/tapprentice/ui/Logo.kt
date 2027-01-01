@@ -18,8 +18,8 @@ import com.tapprentice.ui.theme.Workwear
 
 /** The mark with its clear space: a T coming down on a tap. The same shape as docs/brand/icon.svg. */
 @Composable
-fun Logo(size: Dp, modifier: Modifier = Modifier) {
-    val stem = if (LocalAppColors.current.isDark) Color.White else Workwear
+fun Logo(size: Dp, modifier: Modifier = Modifier, onWorkwear: Boolean = false) {
+    val stem = if (onWorkwear || LocalAppColors.current.isDark) Color.White else Workwear
     val image = remember(stem) { mark(stem, Chalk) }
     Image(image, contentDescription = null, modifier.size(size))
 }
