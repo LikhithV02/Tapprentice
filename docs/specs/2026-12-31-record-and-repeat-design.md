@@ -146,7 +146,7 @@ tests pass, and the stage 1 benchmark still scores 15 of 17.
 
 ## Decisions to confirm
 
-1. **Allow on every send**, also in routines you recorded yourself. This is slower for repeated messages, and it is what
+1. (Changed on 1 January 2027, not built yet: see "Sending without asking twice" in the [scheduling design](2027-01-01-scheduling-design.md).) **Allow on every send**, also in routines you recorded yourself. This is slower for repeated messages, and it is what
    stops a wrong match from messaging the wrong person.
 2. **Recordings stay on the phone until you save them.** Afterwards Gemini sees only routine names and part names, plus a
    step when it has to help with it.
