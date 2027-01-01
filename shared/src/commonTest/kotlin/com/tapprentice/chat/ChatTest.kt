@@ -7,6 +7,7 @@ import com.tapprentice.gemini.ChatModel
 import com.tapprentice.gemini.GeminiChat
 import com.tapprentice.gemini.GeminiException
 import com.tapprentice.gemini.RoutineTool
+import com.tapprentice.offer.OfferKind
 import com.tapprentice.routine.Part
 import com.tapprentice.routine.Routine
 import io.ktor.client.HttpClient
@@ -157,7 +158,7 @@ class ChatTest {
     private class Script(vararg replies: Flow<ChatEvent>) : ChatModel {
         private val queue = ArrayDeque(replies.toList())
         val histories = mutableListOf<List<JsonObject>>()
-        override fun reply(system: String, history: List<JsonObject>, routines: List<RoutineTool>): Flow<ChatEvent> { histories += history; return queue.removeFirst() }
+        override fun reply(system: String, history: List<JsonObject>, routines: List<RoutineTool>, offers: List<OfferKind>): Flow<ChatEvent> { histories += history; return queue.removeFirst() }
     }
 
     private fun says(text: String) = flow { emit(ChatEvent.Text(text)); emit(ChatEvent.Finished(listOf(ChatJson.model(text)))) }
@@ -296,5 +297,26 @@ class ChatTest {
         gate.complete(Unit)
         assertEquals(listOf(1L, 1L), store.all.value.map { it.chatId })
         assertNull(c.ui.value.chatId)
+    }
+
+    @Test
+    fun anIPhonePreparesThingsInsteadOfControllingThePhone() {
+        val steps = listOf(Json.parseToJsonElement("""{"type":"function_call","id":"c","name":"write_message","arguments":{"app":"WhatsApp","text":"On my way","person":"Asha"},"signature":"S"}""").jsonObject)
+        val ran = mutableListOf<String>(); val phone = Phone(); var finish = {}
+        val c = ChatController(CoroutineScope(Job() + Dispatchers.Unconfined), store, Script(flow { emit(ChatEvent.Finished(steps)) }), phone, now = { 0 },
+            offers = { o, end -> ran += o.link()!!; finish = { end(TaskReport(TaskState.HANDED_BACK, o.afterwards(), emptyList())) }; null })
+        c.send("tell Asha on WhatsApp that I'm on my way")
+        val card = store.all.value.last()
+        assertEquals("Write to Asha in WhatsApp\n“On my way”", card.text); assertEquals("Open WhatsApp", card.offer?.button); assertTrue(ran.isEmpty())
+        assertTrue(c.startTask(card))
+        assertEquals("https://wa.me/?text=On%20my%20way", ran.single()); assertTrue(phone.goals.isEmpty()); finish()
+        assertEquals(TaskState.HANDED_BACK, store.all.value.last().task)
+    }
+
+    @Test
+    fun geminiIsToldOnlyWhatThisPhoneCanDo() {
+        fun tools(offers: List<OfferKind>) = ChatJson.request("s", emptyList(), emptyList(), offers)["tools"]!!.jsonArray.map { it.jsonObject["name"]!!.jsonPrimitive.content }
+        assertEquals(listOf("run_phone_task"), tools(emptyList()))
+        assertEquals(listOf("write_message", "write_mail", "add_event", "add_reminder", "run_shortcut", "open_link"), tools(OfferKind.entries))
     }
 }

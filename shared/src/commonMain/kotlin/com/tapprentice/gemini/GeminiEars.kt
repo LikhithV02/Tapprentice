@@ -143,9 +143,13 @@ class GeminiEars(private val api: GeminiApi, private val trace: (() -> String) -
 
         /** Names in the corrected request that the first try did not have. */
         fun newNames(before: String, after: String): List<String> {
-            val old = before.lowercase().split(Regex("[^\\p{L}']+")).toSet()
+            val old = wordsIn(before.lowercase()) { it.isLetter() }.toSet()
             return NAME.findAll(after).map { it.value }.filter { it.lowercase() !in old }.distinct().toList()
         }
+
+        /** Words with their apostrophes. Not a pattern, because iPhone and Android don't know the same letter classes. */
+        private fun wordsIn(s: String, part: (Char) -> Boolean): List<String> =
+            s.map { if (part(it) || it == '\'') it else ' ' }.joinToString("").split(' ').filter { it.isNotEmpty() }
 
         private const val MAX_EXTRA = 20
         private const val KIND = "kind"
@@ -173,7 +177,7 @@ class GeminiEars(private val api: GeminiApi, private val trace: (() -> String) -
 
         /** Most of the words that matter in [heard] were already in [request]. */
         fun repeats(heard: String, request: String): Boolean {
-            fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotEmpty() && it !in FILLER }.toSet()
+            fun words(s: String) = wordsIn(s.lowercase()) { it.isLetterOrDigit() }.filter { it !in FILLER }.toSet()
             val said = words(heard)
             val shared = said.intersect(words(request))
             return shared.size >= 2 && shared.size >= said.size * 0.6

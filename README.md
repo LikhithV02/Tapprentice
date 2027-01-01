@@ -1,7 +1,7 @@
 # Tapprentice
 
 Chat with Gemini on Android, and have it do things in your other apps. Show it a task once and
-it can repeat it with new values. Saved tasks can run at set times, once or repeating. An iPhone app is planned, and Excel batches are on hold. See the [design](docs/specs/2026-12-31-foundation-design.md).
+it can repeat it with new values. Saved tasks can run at set times, once or repeating. On an [iPhone](iosApp/README.md), where no app may tap in another, it chats and prepares things for you to finish. Excel batches are on hold. See the [design](docs/specs/2026-12-31-foundation-design.md).
 
 For personal use, with your own Gemini API key. There is no server and no account.
 
@@ -43,7 +43,7 @@ The second command runs real tasks on a connected phone and changes some of its 
 |---|---|
 | `shared/` | Chat, agent, routines, plans, safety rules, Gemini client and database, for Android and iPhone |
 | `androidApp/` | Screen reading and tapping, floating panel, microphone, setup screen |
-| `iosApp/` | Not started |
+| `iosApp/` | The iPhone app, a small Swift shell around `shared/` |
 | `benchmark/` | Real tasks with checked results |
 | `docs/specs/` | Designs |
 

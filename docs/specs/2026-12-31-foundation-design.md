@@ -23,7 +23,7 @@ Each stage gets its own spec.
 2. **[Record and repeat](2026-12-31-record-and-repeat-design.md)**: show the agent a task once, and have it repeat the task with different content
 3. **Batches from Excel**: a file of names, numbers and instructions becomes a reviewed list of tasks
 4. **Scheduling**: run a task at a set time
-5. **iPhone app**
+5. **[iPhone app](2027-01-01-iphone-design.md)**
 
 ## Project structure
 

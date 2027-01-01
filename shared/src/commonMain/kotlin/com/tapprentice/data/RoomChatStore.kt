@@ -8,6 +8,8 @@ import com.tapprentice.chat.Message
 import com.tapprentice.chat.Role
 import com.tapprentice.chat.RoutineCall
 import com.tapprentice.chat.TaskState
+import com.tapprentice.offer.Offer
+import com.tapprentice.offer.OfferKind
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -30,20 +32,29 @@ class RoomChatStore(private val dao: ChatDao) : ChatStore {
 
     private fun message(r: MessageRow) = Message(
         r.id, r.chatId, Role.valueOf(r.role), r.text, r.at, r.modelSteps, r.callId, r.task?.let(TaskState::valueOf), r.result,
-        r.steps.split('\n').filter { it.isNotEmpty() }, SavedStep.decode(r.recording), decodeCall(r.routine),
+        r.steps.split('\n').filter { it.isNotEmpty() }, SavedStep.decode(r.recording), decodeCall(r.routine), decodeOffer(r.routine),
     )
 
-    private fun encodeCall(c: RoutineCall?) = if (c == null) "" else buildJsonObject {
-        put("id", c.routineId)
-        putJsonObject("values") { c.values.forEach { (k, v) -> put(k, v) } }
-    }.toString()
+    /** A task is a routine or an offer, never both, so they share a column. */
+    private fun encodeCall(m: Message): String {
+        val values = m.routine?.values ?: m.offer?.values ?: return ""
+        return buildJsonObject {
+            m.routine?.let { put("id", it.routineId) }
+            m.offer?.let { put("offer", it.kind.name) }
+            putJsonObject("values") { values.forEach { (k, v) -> put(k, v) } }
+        }.toString()
+    }
+
+    private fun decodeOffer(json: String) = if (json.isEmpty()) null else Json.parseToJsonElement(json).jsonObject.let { o ->
+        o["offer"]?.let { Offer(OfferKind.valueOf(it.jsonPrimitive.content), o.getValue("values").jsonObject.mapValues { v -> v.value.jsonPrimitive.content }) }
+    }
 
     private fun decodeCall(json: String) = if (json.isEmpty()) null else Json.parseToJsonElement(json).jsonObject.let { o ->
-        RoutineCall(o.getValue("id").jsonPrimitive.long, o.getValue("values").jsonObject.mapValues { it.value.jsonPrimitive.content })
+        o["id"]?.let { RoutineCall(it.jsonPrimitive.long, o.getValue("values").jsonObject.mapValues { v -> v.value.jsonPrimitive.content }) }
     }
 
     private fun row(m: Message) = MessageRow(
         m.id, m.chatId, m.role.name, m.text, m.at, m.modelSteps, m.callId, m.task?.name, m.result,
-        m.steps.joinToString("\n") { it.replace('\n', ' ') }, if (m.recording.isEmpty()) "" else SavedStep.encode(m.recording), encodeCall(m.routine),
+        m.steps.joinToString("\n") { it.replace('\n', ' ') }, if (m.recording.isEmpty()) "" else SavedStep.encode(m.recording), encodeCall(m),
     )
 }

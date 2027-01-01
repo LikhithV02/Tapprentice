@@ -1,6 +1,7 @@
 package com.tapprentice.chat
 
 import com.tapprentice.agent.SavedStep
+import com.tapprentice.offer.Offer
 import com.tapprentice.routine.Routine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +39,8 @@ data class Message(
     val recording: List<SavedStep> = emptyList(),
     /** Set when the task is one of the user's routines. */
     val routine: RoutineCall? = null,
+    /** Set when the task is something to prepare, on a phone that can't be controlled. */
+    val offer: Offer? = null,
 )
 
 data class RoutineCall(val routineId: Long, val values: Map<String, String>)

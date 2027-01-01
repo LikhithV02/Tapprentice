@@ -1,5 +1,7 @@
 package com.tapprentice.gemini
 
+import com.tapprentice.offer.Offer
+import com.tapprentice.offer.OfferKind
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.preparePost
@@ -33,7 +35,7 @@ sealed interface ChatEvent {
 
 interface ChatModel {
     /** Throws [GeminiException], worded for the user, when the reply can't be completed. */
-    fun reply(system: String, history: List<JsonObject>, routines: List<RoutineTool> = emptyList()): Flow<ChatEvent>
+    fun reply(system: String, history: List<JsonObject>, routines: List<RoutineTool> = emptyList(), offers: List<OfferKind> = emptyList()): Flow<ChatEvent>
 }
 
 /** All that Gemini is told about a routine. */
@@ -46,9 +48,9 @@ class GeminiChat(
     private val apiKey: () -> String?,
 ) : ChatModel {
 
-    override fun reply(system: String, history: List<JsonObject>, routines: List<RoutineTool>): Flow<ChatEvent> = flow {
+    override fun reply(system: String, history: List<JsonObject>, routines: List<RoutineTool>, offers: List<OfferKind>): Flow<ChatEvent> = flow {
         val key = apiKey() ?: throw GeminiException("Add your Gemini API key in Settings first.")
-        val body = ChatJson.request(system, history, routines).toString()
+        val body = ChatJson.request(system, history, routines, offers).toString()
         for (attempt in 1..2) {
             var started = false
             try {
@@ -149,9 +151,10 @@ object ChatJson {
     const val ROUTINE_TOOL = "run_routine"
 
     /** [goal] is empty unless it is a phone task, and [routine] unless it is a routine. */
-    class Call(val id: String, val tool: String, val goal: String, val routine: String = "", val values: Map<String, String> = emptyMap())
+    class Call(val id: String, val tool: String, val goal: String, val routine: String = "", val values: Map<String, String> = emptyMap(), val offer: Offer? = null)
 
-    fun request(system: String, history: List<JsonObject>, routines: List<RoutineTool> = emptyList()): JsonObject = buildJsonObject {
+    /** With [offers] the phone can't be controlled, so they are all there is. */
+    fun request(system: String, history: List<JsonObject>, routines: List<RoutineTool> = emptyList(), offers: List<OfferKind> = emptyList()): JsonObject = buildJsonObject {
         put("model", GeminiHttpApi.TEXT_MODEL)
         put("system_instruction", system)
         put("input", JsonArray(history))
@@ -160,7 +163,23 @@ object ChatJson {
         put("stream", true)
         putJsonObject("generation_config") { put("thinking_level", Thinking.LOW.level) }
         putJsonArray("tools") {
-            addJsonObject {
+            for (o in offers) addJsonObject {
+                put("type", "function")
+                put("name", o.tool)
+                put("description", o.about + " The user sees every value and must press a button first.")
+                putJsonObject("parameters") {
+                    put("type", "object")
+                    putJsonObject("properties") {
+                        for (v in o.values) putJsonObject(v.name) {
+                            put("type", "string")
+                            put("description", v.about)
+                            if (v.choices.isNotEmpty()) putJsonArray("enum") { v.choices.forEach { add(JsonPrimitive(it)) } }
+                        }
+                    }
+                    putJsonArray("required") { o.values.filter { it.required }.forEach { add(JsonPrimitive(it.name)) } }
+                }
+            }
+            if (offers.isEmpty()) addJsonObject {
                 put("type", "function")
                 put("name", TOOL)
                 put("description", "Proposes a task for an agent that operates this phone: opening apps, tapping, typing, changing settings, reading what is on a screen. The user sees the goal and must press Start.")
@@ -226,6 +245,7 @@ object ChatJson {
         val arguments = it["arguments"] as? JsonObject ?: JsonObject(emptyMap())
         val values = (arguments["values"] as? JsonArray).orEmpty().mapNotNull { v -> v as? JsonObject }.associate { v -> v.string("part").orEmpty() to v.string("value").orEmpty() }
         val tool = it.string("name").orEmpty()
-        Call(it.string("id").orEmpty(), tool, if (tool == TOOL) arguments.string("goal")?.trim().orEmpty() else "", if (tool == ROUTINE_TOOL) arguments.string("routine").orEmpty() else "", values)
+        Call(it.string("id").orEmpty(), tool, if (tool == TOOL) arguments.string("goal")?.trim().orEmpty() else "", if (tool == ROUTINE_TOOL) arguments.string("routine").orEmpty() else "", values,
+            Offer.of(tool, arguments.keys.associateWith { k -> arguments.string(k).orEmpty() }))
     }
 }

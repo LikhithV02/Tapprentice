@@ -80,10 +80,10 @@ import com.tapprentice.ui.theme.LocalAppColors
 import com.tapprentice.ui.theme.LocalAppType
 import kotlinx.coroutines.launch
 
-/** [onTaskStarted] should move the app out of the way, because the agent never works on its own screen. */
+/** [onRoutines] is null where there are none. [onTaskStarted] should move the app out of the way, because the agent never works on its own screen. */
 @Composable
 fun ChatScreen(
-    controller: ChatController, hasKey: Boolean, onSettings: () -> Unit, onTaskStarted: () -> Unit, onRoutines: () -> Unit, onSaveRoutine: (List<SavedStep>) -> Unit,
+    controller: ChatController, hasKey: Boolean, onSettings: () -> Unit, onTaskStarted: () -> Unit, onRoutines: (() -> Unit)?, onSaveRoutine: (List<SavedStep>) -> Unit,
 ) {
     val c = LocalAppColors.current
     val t = LocalAppType.current
@@ -125,7 +125,7 @@ fun ChatScreen(
 @Composable
 private fun Conversation(
     messages: List<Message>, partial: String?, phoneReady: Boolean, modifier: Modifier,
-    onStart: (Message) -> Unit, onCancel: (Message) -> Unit, onSettings: () -> Unit, onSaveRoutine: (List<SavedStep>) -> Unit, onRoutines: () -> Unit,
+    onStart: (Message) -> Unit, onCancel: (Message) -> Unit, onSettings: () -> Unit, onSaveRoutine: (List<SavedStep>) -> Unit, onRoutines: (() -> Unit)?,
 ) {
     val c = LocalAppColors.current
     val t = LocalAppType.current
@@ -136,7 +136,7 @@ private fun Conversation(
             Logo(88.dp, Modifier.offset(x = (-9).dp))
             Text("What can I do for you?", color = c.ink, style = t.welcome)
             Text("Ask me anything, or hand me something to do on this phone.", color = c.inkSoft, style = t.body)
-            AppButton("Record or run a routine", Modifier.padding(top = 8.dp), Tone.TINT, onClick = onRoutines)
+            if (onRoutines != null) AppButton("Record or run a routine", Modifier.padding(top = 8.dp), Tone.TINT, onClick = onRoutines)
         }
         return
     }
@@ -175,7 +175,7 @@ private fun TaskCard(m: Message, phoneReady: Boolean, onStart: (Message) -> Unit
     val t = LocalAppType.current
     AppCard {
         when (m.task) {
-            TaskState.PROPOSED, null -> Text("Do this on your phone?", color = c.inkSoft, style = t.small)
+            TaskState.PROPOSED, null -> Text(if (m.offer == null) "Do this on your phone?" else "Shall I prepare this?", color = c.inkSoft, style = t.small)
             TaskState.RUNNING -> Status("Working on it…", Mood.WORKING)
             TaskState.DONE -> Status("Done", Mood.DONE)
             TaskState.FAILED -> Status("Couldn't finish", Mood.CAREFUL)
@@ -190,11 +190,11 @@ private fun TaskCard(m: Message, phoneReady: Boolean, onStart: (Message) -> Unit
         if (m.result.isNotEmpty()) SelectionContainer { Text(m.result, color = c.ink, style = t.body) }
         if (m.recording.isNotEmpty()) TextAction("Save as routine") { onSaveRoutine(m.recording) }
         if (m.task == TaskState.PROPOSED) {
-            if (m.routine == null && SendApproval.of(m.text) != null) Text("Start also sends it. I ask again only if something on the screen is different.", color = c.inkSoft, style = t.small)
+            if (m.routine == null && m.offer == null && SendApproval.of(m.text) != null) Text("Start also sends it. I ask again only if something on the screen is different.", color = c.inkSoft, style = t.small)
             if (!phoneReady) Text("I need screen access for this. You can turn it on in Settings.", color = c.inkSoft, style = t.small)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AppButton("Not now", Modifier.weight(1f), Tone.QUIET) { onCancel(m) }
-                if (phoneReady) AppButton("Start", Modifier.weight(1f)) { onStart(m) }
+                if (phoneReady) AppButton(m.offer?.button ?: "Start", Modifier.weight(1f)) { onStart(m) }
                 else AppButton("Open Settings", Modifier.weight(1f), onClick = onSettings)
             }
         }
@@ -230,7 +230,7 @@ private val NOTICE = Modifier.widthIn(max = 760.dp).padding(horizontal = 12.dp)
 private val MINE = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
 
 @Composable
-private fun Chats(chats: List<Chat>, open: Long?, onOpen: (Long?) -> Unit, onDelete: (Long) -> Unit, onRoutines: () -> Unit) {
+private fun Chats(chats: List<Chat>, open: Long?, onOpen: (Long?) -> Unit, onDelete: (Long) -> Unit, onRoutines: (() -> Unit)?) {
     val c = LocalAppColors.current
     var deleting by remember { mutableStateOf<Chat?>(null) }
     ModalDrawerSheet(Modifier.fillMaxHeight().widthIn(max = 320.dp), drawerContainerColor = c.page) {
@@ -239,7 +239,7 @@ private fun Chats(chats: List<Chat>, open: Long?, onOpen: (Long?) -> Unit, onDel
             Text("Tapprentice", color = c.ink, style = LocalAppType.current.title)
         }
         AppButton("New chat", Modifier.fillMaxWidth().padding(12.dp)) { onOpen(null) }
-        AppButton("Routines", Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), Tone.QUIET, onClick = onRoutines)
+        if (onRoutines != null) AppButton("Routines", Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), Tone.QUIET, onClick = onRoutines)
         LazyColumn(Modifier.weight(1f)) {
             items(chats, key = { it.id }) { chat ->
                 Row(

@@ -47,7 +47,7 @@ data class MessageRow(
     val steps: String,
     /** SavedStep as JSON. */
     val recording: String,
-    /** RoutineCall as JSON, or empty. */
+    /** RoutineCall or Offer as JSON, or empty. */
     @ColumnInfo(defaultValue = "") val routine: String,
 )
 

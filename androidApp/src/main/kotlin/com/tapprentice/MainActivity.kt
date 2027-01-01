@@ -217,7 +217,7 @@ class MainActivity : ComponentActivity() {
                 Text("Light or dark", color = c.ink, style = t.cardTitle)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((choice, name) in listOf(Look.PHONE to "Same as phone", Look.LIGHT to "Light", Look.DARK to "Dark")) {
-                        AppButton(name, Modifier.weight(if (choice == Look.PHONE) 1.6f else 1f).semantics { selected = choice == look }, if (choice == look) Tone.PRIMARY else Tone.QUIET) { settings.choose(choice) }
+                        AppButton(name, Modifier.weight(if (choice == Look.PHONE) 1.8f else 1f).semantics { selected = choice == look }, if (choice == look) Tone.PRIMARY else Tone.QUIET) { settings.choose(choice) }
                     }
                 }
             }
