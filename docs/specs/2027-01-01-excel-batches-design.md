@@ -76,7 +76,7 @@ A send counts as seen when the message box held exactly this message and is now 
 
 One new library, Okio. Apache POI, the usual Excel library, is made for desktop Java and would not run on iPhone.
 
-The database goes to version 4 with `batches` and `batch_rows`. The file itself is not kept. Deleting a batch deletes its rows.
+The database gets its next version, with `batches` and `batch_rows`. The file itself is not kept. Deleting a batch deletes its rows.
 
 Gemini never sees the file. It can't start a batch from chat in this stage.
 
