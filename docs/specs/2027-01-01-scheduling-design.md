@@ -175,3 +175,20 @@ The five phone checks do what the table above says, no run happens twice, and al
 3. **Repeat works like a calendar**: every day, week or month, or custom, with an end if you want one.
 4. **It sends without asking again** when the person and the message are exactly what you approved.
 5. **A 10-second warning before every planned run**, so it never takes over the phone while you are using it.
+
+## Results
+
+1 January 2027. Phone: Motorola Edge 40 Neo, Android 15. Emulator: Android 15 with a PIN.
+
+| Check | Where | Result |
+|---|---|---|
+| Unlocked at the time | Both | Started on the second, 10 seconds' warning, ran. 14 s on the phone, without Gemini |
+| Locked, **Unlock and run** | Both | The alarm woke the screen over the lock. After the unlock it ran with no second warning |
+| Locked, quiet notification, unlocked by hand | Emulator | The warning came on unlocking, then it ran |
+| After a restart | Emulator | The alarm was set again by itself, and it ran on time |
+| Missed after an hour, **In 10 minutes**, **Skip**, calls, two at once | Tests only | Pass |
+| "Send “Tapprentice test” to myself on WhatsApp" from chat | Phone | Sent in 17 s without asking again |
+
+Android allowed the normal background start in every case. 199 tests pass.
+
+Not checked on a device: a planned message, sending a mail, and how other makers' battery savers treat the alarm.
