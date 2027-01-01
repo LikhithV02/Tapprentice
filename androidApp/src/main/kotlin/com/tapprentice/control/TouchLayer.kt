@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
@@ -18,7 +19,9 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.ui.graphics.toArgb
 import com.tapprentice.routine.Touch
+import com.tapprentice.ui.theme.LightColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -56,10 +59,12 @@ class TouchLayer(
 
     private val layer = View(service).apply { setOnTouchListener { _, e -> receive(e); true } }
     private val params = params(0, 0).apply { gravity = Gravity.TOP or Gravity.START }
+    private val plain = figtree(400) ?: Typeface.DEFAULT
+    private val bold = figtree(600) ?: Typeface.DEFAULT_BOLD
     private val status = label("")
     private val pause = label("Pause") { onPause() }
     private val bar = LinearLayout(service).apply {
-        background = GradientDrawable().apply { cornerRadius = 40 * d; setColor(Color.rgb(160, 30, 60)) }
+        background = GradientDrawable().apply { cornerRadius = 20 * d; setColor(LightColors.stop.toArgb()) }
         addView(status)
         addView(pause)
         addView(label("Finish") { onFinish() })
@@ -209,13 +214,18 @@ class TouchLayer(
     private fun label(text: String, onClick: (() -> Unit)? = null) = TextView(service).apply {
         this.text = text
         setTextColor(Color.WHITE)
-        textSize = 13f
+        textSize = 14f
         gravity = Gravity.CENTER
         maxLines = 1
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (38 * d).toInt())
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (44 * d).toInt())
         setPadding((13 * d).toInt(), 0, (13 * d).toInt(), 0)
-        if (onClick != null) { setTypeface(typeface, android.graphics.Typeface.BOLD); setOnClickListener { onClick() } }
+        typeface = if (onClick == null) plain else bold
+        if (onClick != null) setOnClickListener { onClick() }
     }
+
+    /** The app's own font, outside Compose. Null if it can't be read, and the phone's font will do. */
+    private fun figtree(weight: Int): Typeface? =
+        Typeface.Builder(service.assets, "composeResources/com.tapprentice.resources/font/figtree.ttf").setFontVariationSettings("'wght' $weight").build()
 
     private fun params(w: Int, h: Int) = WindowManager.LayoutParams(
         w, h, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,

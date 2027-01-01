@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The mark in one colour, as Android asks. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFF" android:pathData="M12,12m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="2" android:pathData="M12,12m-9,0a9,9 0,1 1,18 0a9,9 0,1 1,-18 0" />
+    <group android:scaleX="0.42" android:scaleY="0.42" android:translateX="-9.0" android:translateY="-9.020999999999997">
+        <path android:fillColor="#FFFFFF" android:pathData="M31.6,25H68.4A6.6,6.6 0,0 1,68.4 38.2H56.6V56.54A12.2,12.2 0,0 0,43.4 56.54V38.2H31.6A6.6,6.6 0,0 1,31.6 25Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M41.7,66.8a8.3,8.3 0,1 1,16.6 0a8.3,8.3 0,1 1,-16.6 0Z" />
+    </group>
 </vector>

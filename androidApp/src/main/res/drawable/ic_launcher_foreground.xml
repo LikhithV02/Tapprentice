@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A tap: a dot with a ring around it. -->
+<!-- A T coming down on a tap. The same shape as docs/brand/icon.svg. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#00C8E8" android:pathData="M54,54m-9,0a9,9 0,1 1,18 0a9,9 0,1 1,-18 0" />
-    <path android:strokeColor="#00C8E8" android:strokeWidth="4" android:pathData="M54,54m-20,0a20,20 0,1 1,40 0a20,20 0,1 1,-40 0" />
+    <group android:scaleX="0.84" android:scaleY="0.84" android:translateX="12.0" android:translateY="11.958000000000006">
+        <path android:fillColor="#FFFFFF" android:pathData="M31.6,25H68.4A6.6,6.6 0,0 1,68.4 38.2H56.6V56.54A12.2,12.2 0,0 0,43.4 56.54V38.2H31.6A6.6,6.6 0,0 1,31.6 25Z" />
+        <path android:fillColor="#FFC83D" android:pathData="M41.7,66.8a8.3,8.3 0,1 1,16.6 0a8.3,8.3 0,1 1,-16.6 0Z" />
+    </group>
 </vector>

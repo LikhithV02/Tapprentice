@@ -3,7 +3,6 @@ package com.tapprentice.control
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RectF
@@ -12,6 +11,7 @@ import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.Lifecycle
@@ -23,6 +23,8 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.tapprentice.agent.Bounds
+import com.tapprentice.ui.theme.Chalk
+import com.tapprentice.ui.theme.Ink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -162,11 +164,12 @@ class AgentOverlay(private val service: AccessibilityService, private val sessio
         private val d = resources.displayMetrics.density
         private val origin = IntArray(2)
         private val rect = RectF()
-        private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = 10 * d; color = Color.argb(90, 0, 200, 232)
+        /** Dark around the chalk, so it shows on white screens too. */
+        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = 8 * d; color = Ink.toArgb()
         }
         private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = 3 * d; color = Color.rgb(0, 200, 232)
+            style = Paint.Style.STROKE; strokeWidth = 4 * d; color = Chalk.toArgb()
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -175,7 +178,7 @@ class AgentOverlay(private val service: AccessibilityService, private val sessio
                 target.left - origin[0] - 4 * d, target.top - origin[1] - 4 * d,
                 target.right - origin[0] + 4 * d, target.bottom - origin[1] + 4 * d,
             )
-            canvas.drawRoundRect(rect, 12 * d, 12 * d, glow)
+            canvas.drawRoundRect(rect, 12 * d, 12 * d, edge)
             canvas.drawRoundRect(rect, 12 * d, 12 * d, line)
         }
     }

@@ -1,6 +1,6 @@
 # Brand and app look: design
 
-Date: 1 January 2027. Status: waiting for approval. Nothing in the app has changed yet.
+Date: 1 January 2027. Status: approved and in the app. Checked on an emulator, not yet on a phone.
 Boards: <https://claude.ai/artifact/UJPfsKKPVgZocobnmL36PV> (private). Logo files: [docs/brand](../brand).
 
 ## The idea
@@ -46,8 +46,8 @@ Sizes: 32/36, 24/28, 18/24, 16/24, and 14/20 as the smallest. They follow the ph
 
 ## Shape
 
-Corners: 14 for buttons and fields, 20 for cards, 24 for the floating panel. Buttons are at least 48 high. Cards have a line and no
-shadow. Only the floating panel has a shadow, because it sits over other apps.
+Corners: 14 for buttons and fields, 20 for cards, 24 for the floating panel. Buttons are at least 48 high. Cards and the
+floating panel have a line and no shadow. A shadow would make the panel's window larger, and it would block taps meant for the app below.
 
 Steps are joined by a dashed stitch, and a chalk dot marks the current one. This is the one decoration.
 

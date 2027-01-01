@@ -14,6 +14,8 @@ kotlin {
         compileSdk = libs.versions.compileSdk.get().toInt()
         minSdk = libs.versions.minSdk.get().toInt()
         compilerOptions { jvmTarget.set(JvmTarget.JVM_21) }
+        // Puts the fonts in the app.
+        androidResources.enable = true
         withHostTest {}
     }
     listOf(iosArm64(), iosSimulatorArm64()).forEach {
@@ -29,6 +31,7 @@ kotlin {
             api(compose.foundation)
             api(compose.material3)
             api(compose.ui)
+            implementation(compose.components.resources)
             api(libs.coroutines.core)
             api(libs.ktor.core)
             api(libs.serialization.json)
@@ -43,6 +46,8 @@ kotlin {
         iosMain.dependencies { implementation(libs.ktor.darwin) }
     }
 }
+
+compose.resources { packageOfResClass = "com.tapprentice.resources" }
 
 // Saved so that a later version can be checked against what is on people's phones.
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }

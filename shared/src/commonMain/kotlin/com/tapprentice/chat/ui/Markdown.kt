@@ -23,7 +23,7 @@ internal fun markdown(source: String, codeBackground: Color): AnnotatedString = 
         val heading = HEADING.matchEntire(line)
         val bullet = BULLET.matchEntire(line)
         when {
-            heading != null -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 17.sp)) { inline(heading.groupValues[1], code) }
+            heading != null -> withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = 18.sp)) { inline(heading.groupValues[1], code) }
             bullet != null -> { append(bullet.groupValues[1] + "•  "); inline(bullet.groupValues[2], code) }
             else -> inline(line, code)
         }

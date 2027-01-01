@@ -2,67 +2,68 @@ package com.tapprentice.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import com.tapprentice.resources.Res
+import com.tapprentice.resources.bricolage_grotesque
+import com.tapprentice.resources.figtree
+import org.jetbrains.compose.resources.Font
 
-val LocalAppColors = staticCompositionLocalOf { MidnightColors }
+val LocalAppColors = staticCompositionLocalOf { LightColors }
+val LocalAppType = staticCompositionLocalOf { appType(FontFamily.Default, FontFamily.Default) }
 
-private fun darkScheme(c: AppColors) = darkColorScheme(
-    primary              = c.accent,
-    onPrimary            = Color(0xFF001820),
-    primaryContainer     = c.surf2,
-    onPrimaryContainer   = c.txt0,
-    secondary            = c.txt1,
-    onSecondary          = c.txt0,
-    secondaryContainer   = c.surf3,
-    onSecondaryContainer = c.txt0,
-    background           = c.bg,
-    onBackground         = c.txt0,
-    surface              = c.surf1,
-    onSurface            = c.txt0,
-    surfaceVariant       = c.surf2,
-    onSurfaceVariant     = c.txt1,
-    surfaceContainer     = c.surf2,
-    surfaceContainerHigh = c.surf3,
-    outline              = c.border2,
-    outlineVariant       = c.border,
-    error                = ErrorRed,
-    onError              = Color.White,
-)
+/** The only text sizes in the app. */
+data class AppType(val welcome: TextStyle, val title: TextStyle, val cardTitle: TextStyle, val body: TextStyle, val button: TextStyle, val small: TextStyle)
 
-private fun lightScheme(c: AppColors) = lightColorScheme(
-    primary              = c.accent,
-    onPrimary            = Color.White,
-    primaryContainer     = c.surf3,
-    onPrimaryContainer   = c.txt0,
-    secondary            = c.txt1,
-    onSecondary          = Color.White,
-    secondaryContainer   = c.surf2,
-    onSecondaryContainer = c.txt0,
-    background           = c.bg,
-    onBackground         = c.txt0,
-    surface              = c.surf0,
-    onSurface            = c.txt0,
-    surfaceVariant       = c.surf2,
-    onSurfaceVariant     = c.txt1,
-    surfaceContainer     = c.surf1,
-    surfaceContainerHigh = c.surf2,
-    outline              = c.border2,
-    outlineVariant       = c.border,
-    error                = ErrorRed,
-    onError              = Color.White,
+private fun appType(heading: FontFamily, text: FontFamily) = AppType(
+    welcome = TextStyle(fontFamily = heading, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 36.sp, letterSpacing = (-0.02).em),
+    title = TextStyle(fontFamily = heading, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 28.sp, letterSpacing = (-0.01).em),
+    cardTitle = TextStyle(fontFamily = text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 24.sp),
+    body = TextStyle(fontFamily = text, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
+    button = TextStyle(fontFamily = text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 20.sp),
+    small = TextStyle(fontFamily = text, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
 )
 
 /** Follows the phone's light or dark setting. */
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
-    val colors = if (dark) MidnightColors else DawnColors
-    CompositionLocalProvider(LocalAppColors provides colors) {
-        MaterialTheme(colorScheme = if (dark) darkScheme(colors) else lightScheme(colors), content = content)
+    val c = if (dark) DarkColors else LightColors
+    val heading = FontFamily(
+        Font(Res.font.bricolage_grotesque, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700), FontVariation.Setting("opsz", 32f))),
+    )
+    val text = FontFamily(
+        Font(Res.font.figtree, FontWeight.Normal),
+        Font(Res.font.figtree, FontWeight.SemiBold),
+        Font(Res.font.figtree, FontWeight.Bold),
+    )
+    val type = remember(heading, text) { appType(heading, text) }
+    CompositionLocalProvider(LocalAppColors provides c, LocalAppType provides type) {
+        MaterialTheme(colorScheme = scheme(c), typography = material(type), content = content)
     }
 }
+
+/** For the few Material parts in use: dialogs, text fields and the drawer. */
+private fun scheme(c: AppColors) = (if (c.isDark) darkColorScheme() else lightColorScheme()).copy(
+    primary = c.action, onPrimary = c.onAction, primaryContainer = c.tint, onPrimaryContainer = c.ink,
+    secondary = c.inkSoft, secondaryContainer = c.sunken, onSecondaryContainer = c.ink,
+    background = c.page, onBackground = c.ink, surface = c.card, onSurface = c.ink,
+    surfaceVariant = c.sunken, onSurfaceVariant = c.inkSoft, surfaceContainer = c.card, surfaceContainerHigh = c.card, surfaceContainerLow = c.card,
+    surfaceTint = c.card, outline = c.inkSoft, outlineVariant = c.line, error = c.stop, onError = c.onAction,
+)
+
+private fun material(t: AppType) = Typography(
+    headlineSmall = t.title, titleLarge = t.title, titleMedium = t.cardTitle, bodyLarge = t.body, bodyMedium = t.body, bodySmall = t.small,
+    labelLarge = t.button, labelMedium = t.small, labelSmall = t.small,
+)

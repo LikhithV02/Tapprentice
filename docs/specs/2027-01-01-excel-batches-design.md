@@ -1,6 +1,6 @@
 # Stage 3, Excel batches: design
 
-Date: 1 January 2027. Status: waiting for approval. Builds on [record and repeat](2026-12-31-record-and-repeat-design.md).
+Date: 1 January 2027. Status: on hold since 1 January 2027, because WhatsApp bans accounts for bulk and automated messaging. Nothing is built. Builds on [record and repeat](2026-12-31-record-and-repeat-design.md).
 Screens: page "Stage 3" of <https://claude.ai/artifact/UJPfsKKPVgZocobnmL36PV> (private).
 
 ## What it does

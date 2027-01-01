@@ -46,4 +46,7 @@ The second command runs real tasks on a connected phone and changes some of its 
 | `benchmark/` | Real tasks with checked results |
 | `docs/specs/` | Designs |
 
+The fonts are [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) and [Figtree](https://github.com/erikdkennedy/figtree),
+SIL Open Font License. Their licences are in `shared/src/commonMain/composeResources/files/licences/`.
+
 The voice detector in `androidApp/src/main/assets/` is [Silero VAD](https://github.com/snakers4/silero-vad), MIT licence.
