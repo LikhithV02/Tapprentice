@@ -12,7 +12,11 @@ sealed interface Verdict {
  * Decides in Kotlin what the model may do. The model reads untrusted screen text, so nothing it
  * outputs, including its own explanation of a step, can relax these rules.
  */
-class SafetyPolicy(private val ownPackage: String) {
+class SafetyPolicy(
+    private val ownPackage: String,
+    /** Packages the user told the agent to stay out of. Asked each time, so a change counts at once, also for a running task. */
+    private val restricted: () -> Set<String> = { emptySet() },
+) {
 
     /** [goal] is the user's own request, the only text here that is trusted. */
     fun evaluate(action: AgentAction, screen: ScreenSnapshot, goal: String): Verdict {
@@ -84,13 +88,21 @@ class SafetyPolicy(private val ownPackage: String) {
     private fun isMovement(action: AgentAction) =
         action is AgentAction.Scroll || action is AgentAction.ScrollToEnd || action is AgentAction.Zoom || action == AgentAction.Refresh
 
-    fun isPaymentApp(app: InstalledApp): Boolean = PaymentGuard.isPaymentApp(app.packageName, app.label)
+    /** Why this app may not be opened, or null when it may. */
+    fun whyClosed(app: InstalledApp): String? = when {
+        PaymentGuard.isPaymentApp(app.packageName, app.label) -> "Payment, banking and trading apps are off limits for the agent. Open ${app.label} yourself."
+        isRestricted(app.packageName) -> "You told me to stay out of ${app.label}. You can change that in Settings."
+        else -> null
+    }
+
+    fun isRestricted(packageName: String): Boolean = packageName in restricted()
 
     /** Why the agent may neither read nor touch this screen, or null when it may. */
     fun offLimits(screen: ScreenSnapshot): String? = when {
         screen.packageName == ownPackage -> "Tapprentice does not operate its own screens."
         screen.packageName in SYSTEM_GATES -> "Permission and install prompts are yours to answer."
         PaymentGuard.isPaymentApp(screen.packageName, screen.appLabel) -> "Payment, banking and trading apps are off limits for the agent."
+        isRestricted(screen.packageName) -> "You told me to stay out of ${screen.appLabel}. You can change that in Settings."
         screen.isPaymentPage -> "This looks like a payment page, so it is yours to finish."
         else -> null
     }

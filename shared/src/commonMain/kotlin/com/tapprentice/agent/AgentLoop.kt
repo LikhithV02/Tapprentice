@@ -2,7 +2,8 @@ package com.tapprentice.agent
 
 import kotlinx.coroutines.delay
 
-data class ActionResult(val ok: Boolean, val detail: String = "", val expectPackage: String? = null)
+/** [closed] when the user has shut this app off. Then no other way in is looked for, and [detail] is for the user. */
+data class ActionResult(val ok: Boolean, val detail: String = "", val expectPackage: String? = null, val closed: Boolean = false)
 
 /** What the agent can see and touch. Implemented by the accessibility service. */
 interface ScreenPort {
@@ -132,6 +133,7 @@ class AgentLoop(
             steps.refuseToOpen(action)?.let { return it }
             user.onState(AgentState.Executing(label))
             val result = screen.perform(action, view)
+            if (result.closed) return AgentOutcome.HandedBack(result.detail)
             markAction(task)
             if (!result.ok) {
                 task.history += "$label failed: ${result.detail}"
@@ -150,6 +152,7 @@ class AgentLoop(
             val label = describe(lead, null)
             user.onState(AgentState.Executing(label))
             val result = screen.perform(lead, EMPTY)
+            if (result.closed) return AgentOutcome.HandedBack(result.detail)
             markAction(task)
             task.history += if (result.ok) label else "$label failed: ${result.detail}"
             if (result.ok) {

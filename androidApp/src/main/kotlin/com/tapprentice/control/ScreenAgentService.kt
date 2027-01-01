@@ -475,6 +475,8 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
     private fun launch(intent: Intent): ActionResult {
         val target = intent.`package` ?: intent.component?.packageName
             ?: intent.resolveActivity(packageManager)?.packageName?.takeIf { it != "android" }
+        // A timer or an event opens the app for it, whatever that is.
+        if (target != null && target in app.settings.restricted) return ActionResult(false, "You told me to stay out of ${labelOf(target)}. You can change that in Settings.", closed = true)
         startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         return ActionResult(true, expectPackage = target)
     }

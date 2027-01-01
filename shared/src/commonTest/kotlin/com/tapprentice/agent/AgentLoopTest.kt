@@ -325,4 +325,26 @@ class AgentLoopTest {
             assertEquals(1, user.confirmations.size, task.goal)
         }
     }
+
+    @Test
+    fun aClosedAppIsNotOpenedAndNotReadWhenSomethingElseOpensIt() {
+        val closed = SafetyPolicy("own") { setOf("wa") }
+        val asked = FakePhone(screen(el(1, "Home"))); val brain = Script()
+        val no = runBlocking { AgentLoop(asked, brain, FakeUser(), closed).run(TaskContext("open WhatsApp"), AgentMode.ACT) }
+        assertIs<AgentOutcome.HandedBack>(no); assertTrue("stay out of WhatsApp" in no.message); assertTrue(asked.performed.isEmpty())
+        // A link opened it between deciding and tapping.
+        val led = FakePhone(screen(el(1, "Open chat"))).apply { onObserve = { if (it == 2) now = screen(el(1, "Open chat"), pkg = "wa") } }
+        val stopped = runBlocking { AgentLoop(led, Script("do: tap #1"), FakeUser(), closed).run(TaskContext("tap open chat there"), AgentMode.ACT) }
+        assertIs<AgentOutcome.HandedBack>(stopped); assertTrue(led.performed.isEmpty())
+    }
+
+    @Test
+    fun aTimerDoesNotLookForAnotherWayIntoAClosedClock() {
+        val phone = object : ScreenPort by FakePhone(screen(el(1, "Home"))) {
+            override suspend fun perform(action: AgentAction, screen: ScreenSnapshot) = ActionResult(false, "You told me to stay out of Clock.", closed = true)
+        }
+        val brain = Script()
+        val out = runBlocking { AgentLoop(phone, brain, FakeUser(), SafetyPolicy("own")).run(TaskContext("set a timer for 5 minutes"), AgentMode.ACT) }
+        assertIs<AgentOutcome.HandedBack>(out); assertTrue(brain.prompts.isEmpty())
+    }
 }

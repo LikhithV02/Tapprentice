@@ -51,6 +51,7 @@ class StepRunner(private val screen: ScreenPort, private val user: UserPort, pri
 
         user.onState(AgentState.Executing(label))
         val result = screen.perform(liveAction, live)
+        if (result.closed) return Result.Ended(AgentOutcome.HandedBack(result.detail))
         onActed()
         user.onState(AgentState.Verifying)
         awaitApp(result)
@@ -80,7 +81,7 @@ class StepRunner(private val screen: ScreenPort, private val user: UserPort, pri
     /** How the task ends if this would open an app that is off limits. */
     fun refuseToOpen(action: AgentAction): AgentOutcome? {
         val app = (action as? AgentAction.OpenApp)?.let { CommandRouter(screen.apps()).findApp(it.name) } ?: return null
-        return if (policy.isPaymentApp(app)) AgentOutcome.HandedBack("Payment, banking and trading apps are off limits for the agent. Open ${app.label} yourself.") else null
+        return policy.whyClosed(app)?.let(AgentOutcome::HandedBack)
     }
 
     /** The same action aimed at the same control on [fresh], or null when that control can't be identified. */

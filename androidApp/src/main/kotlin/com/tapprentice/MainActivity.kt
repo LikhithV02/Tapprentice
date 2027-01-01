@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +13,7 @@ import android.text.format.DateFormat
 import android.view.View
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -58,6 +60,7 @@ import com.tapprentice.control.ScreenAgentService
 import com.tapprentice.plan.ui.PlanEditor
 import com.tapprentice.plan.ui.PlannedScreen
 import com.tapprentice.routine.ui.ReviewScreen
+import com.tapprentice.settings.AppsScreen
 import com.tapprentice.routine.ui.RoutinesScreen
 import com.tapprentice.ui.AppButton
 import com.tapprentice.ui.AppCard
@@ -67,10 +70,12 @@ import com.tapprentice.ui.Mood
 import com.tapprentice.ui.Status
 import com.tapprentice.ui.Tone
 import com.tapprentice.ui.theme.AppTheme
+import com.tapprentice.ui.theme.Look
+import com.tapprentice.ui.theme.isDark
 import com.tapprentice.ui.theme.LocalAppColors
 import com.tapprentice.ui.theme.LocalAppType
 
-private enum class Page { CHAT, SETTINGS, ROUTINES, PLANNED, PLAN }
+private enum class Page { CHAT, SETTINGS, ROUTINES, PLANNED, PLAN, APPS }
 
 /** Chat, with routines and settings behind it. */
 class MainActivity : ComponentActivity() {
@@ -83,7 +88,11 @@ class MainActivity : ComponentActivity() {
         // The API key is not a login, so password managers should not offer to save it.
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         setContent {
-            AppTheme {
+            val look by settings.look.collectAsState()
+            val dark = look.isDark()
+            // The clock and icons above the app must stand out from its colours, not from the phone's.
+            LaunchedEffect(dark) { SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }.let { enableEdgeToEdge(it, it) } }
+            AppTheme(look) {
                 var page by rememberSaveable { mutableStateOf(Page.CHAT) }
                 var problem by remember { mutableStateOf<String?>(null) }
                 val draft by app.routines.draft.collectAsState()
@@ -98,7 +107,7 @@ class MainActivity : ComponentActivity() {
                 val is24h = DateFormat.is24HourFormat(this)
                 var returns by remember { mutableIntStateOf(0) }
                 LifecycleResumeEffect(Unit) { returns++; onPauseOrDispose { } }
-                if (page != Page.CHAT) BackHandler { if (page == Page.PLAN) leavePlan() else page = if (page == Page.PLANNED) Page.ROUTINES else Page.CHAT }
+                if (page != Page.CHAT) BackHandler { if (page == Page.PLAN) leavePlan() else page = when (page) { Page.PLANNED -> Page.ROUTINES; Page.APPS -> Page.SETTINGS; else -> Page.CHAT } }
                 val unsaved = draft
                 when {
                     unsaved != null -> {
@@ -108,7 +117,8 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(Unit) { page = Page.ROUTINES }
                         ReviewScreen(app.routines, unsaved)
                     }
-                    page == Page.SETTINGS -> Setup { page = Page.CHAT }
+                    page == Page.SETTINGS -> Setup(onApps = { page = Page.APPS }) { page = Page.CHAT }
+                    page == Page.APPS -> AppsScreen(settings) { page = Page.SETTINGS }
                     page == Page.ROUTINES -> RoutinesScreen(
                         app.routines, phoneReady, problem,
                         onRecord = { problem = app.recording.start(); if (problem == null) moveTaskToBack(true) },
@@ -143,7 +153,7 @@ class MainActivity : ComponentActivity() {
 
     /** What the agent needs, and a session without chat, for using the floating panel by voice. */
     @Composable
-    private fun Setup(onBack: () -> Unit) {
+    private fun Setup(onApps: () -> Unit, onBack: () -> Unit) {
         val c = LocalAppColors.current
         val t = LocalAppType.current
         val ui by session.ui.collectAsState()
@@ -194,6 +204,21 @@ class MainActivity : ComponentActivity() {
                 ) { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
                 Setting("Microphone", if (micGranted) "Allowed" else "Optional, for voice", micGranted, "Allow") {
                     askMic.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+
+            AppCard {
+                val n = settings.restricted.size
+                Setting("Apps to stay out of", if (n == 0) "Payment, banking and trading apps" else "$n ${if (n == 1) "app" else "apps"} you chose, and all payment, banking and trading apps", ok = false, action = "Choose", onAction = onApps)
+            }
+
+            AppCard {
+                val look by settings.look.collectAsState()
+                Text("Light or dark", color = c.ink, style = t.cardTitle)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((choice, name) in listOf(Look.PHONE to "Same as phone", Look.LIGHT to "Light", Look.DARK to "Dark")) {
+                        AppButton(name, Modifier.weight(if (choice == Look.PHONE) 1.6f else 1f).semantics { selected = choice == look }, if (choice == look) Tone.PRIMARY else Tone.QUIET) { settings.choose(choice) }
+                    }
                 }
             }
 

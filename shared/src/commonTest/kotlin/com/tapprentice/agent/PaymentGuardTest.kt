@@ -66,7 +66,7 @@ class PaymentGuardTest {
 
     @Test
     fun paymentAppsAreKnownByPackageOrName() {
-        fun app(label: String, pkg: String = "com.unknown.thing") = policy.isPaymentApp(InstalledApp(label, pkg))
+        fun app(label: String, pkg: String = "com.unknown.thing") = policy.whyClosed(InstalledApp(label, pkg)) != null
         listOf("com.phonepe.app", "com.snapwork.hdfc", "com.sbi.lotusintouch", "com.axis.mobile", "com.dreamplug.androidapp", "com.zerodha.kite3", "in.upstox.app", "com.coindcx.btc")
             .forEach { assertTrue(app("x", it), it) }
         listOf("Google Pay", "PhonePe", "Kotak Bank", "BHIM", "iMobile Pay", "Samsung Wallet", "SBI UPI", "Groww", "MetaTrader 5").forEach { assertTrue(app(it), it) }

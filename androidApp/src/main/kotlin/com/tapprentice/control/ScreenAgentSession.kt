@@ -100,7 +100,7 @@ class ScreenAgentSession(
     private var taskJob: Job? = null
     private var switchJob: Job? = null
     private var warmUpJob: Job? = null
-    private val policy = SafetyPolicy(context.packageName)
+    private val policy = SafetyPolicy(context.packageName) { settings.restricted }
     private val geminiApi = GeminiHttpApi(geminiHttp(longReplies = false), { Log.w(TAG, it) }) { settings.key }
     private val geminiEars = GeminiEars(geminiApi, ::trace)
     private val geminiBrain = GeminiBrain(
@@ -185,7 +185,8 @@ class ScreenAgentSession(
         if (service.isUserBusy()) return "a call"
         // Leaving a half made payment is as bad as touching it.
         val front = service.observe() ?: return null
-        return if (front.packageName != context.packageName && policy.offLimits(front) != null) "something private" else null
+        // An app the user only wants left alone can still be left.
+        return if (front.packageName != context.packageName && !policy.isRestricted(front.packageName) && policy.offLimits(front) != null) "something private" else null
     }
 
     /** True unless the user says no in time. */
@@ -406,7 +407,7 @@ class ScreenAgentSession(
                 }
                 remember("Result: ${outcome.message}")
                 request.result = outcome.message.take(MAX_REMEMBERED_CHARS)
-                setState(if (outcome is AgentOutcome.Failed) AgentState.Failed(outcome.message) else AgentState.Completed(outcome.message))
+                setState(if (outcome is AgentOutcome.Failed) AgentState.Failed(outcome.message) else AgentState.Completed(outcome.message, yours = outcome is AgentOutcome.HandedBack))
                 val state = when (outcome) {
                     is AgentOutcome.Done -> TaskState.DONE
                     is AgentOutcome.Failed -> TaskState.FAILED

@@ -132,4 +132,17 @@ class SafetyPolicyTest {
         assertIs<Verdict.Confirm>(verdict(cross, box, e(3, "icon", "Voice search", 800, 880, top = 900)))
         assertIs<Verdict.Confirm>(verdict(e(1, "button", "Clear all", 700, 780), box, e(3, "icon", "Voice search", 800, 880)))
     }
+
+    @Test
+    fun anAppTheUserClosedCanBeNeitherOpenedNorTouched() {
+        var closed = setOf("com.insta")
+        val p = SafetyPolicy("own") { closed }
+        fun tap(pkg: String) = p.evaluate(AgentAction.Tap(1), ScreenSnapshot(pkg, "Insta", 1000, 1000, listOf(el("Next"))), "tap next")
+        assertIs<Verdict.Block>(tap("com.insta")); assertEquals(Verdict.Allow, tap("com.insta.other"))
+        assertIs<Verdict.Block>(p.evaluate(AgentAction.Scroll(null, ScrollDirection.DOWN), ScreenSnapshot("com.insta", "Insta", 1000, 1000, emptyList()), "scroll"))
+        assertEquals(true, p.whyClosed(InstalledApp("Insta", "com.insta"))?.contains("stay out of Insta")); assertEquals(null, p.whyClosed(InstalledApp("Maps", "maps")))
+        assertEquals(true, p.whyClosed(InstalledApp("PhonePe", "com.phonepe.app"))?.contains("Payment"))
+        closed = emptySet()
+        assertEquals(Verdict.Allow, tap("com.insta"))
+    }
 }

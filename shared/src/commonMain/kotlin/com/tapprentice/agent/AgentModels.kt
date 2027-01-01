@@ -18,7 +18,8 @@ sealed interface AgentState {
     /** Guide mode: the control is highlighted and the user performs the step. */
     data class AwaitingUser(val instruction: String) : AgentState
     data object Interrupted : AgentState
-    data class Completed(val message: String) : AgentState
+    /** [yours] when the rest is for the user to do. */
+    data class Completed(val message: String, val yours: Boolean = false) : AgentState
     data class Failed(val reason: String) : AgentState
 
     val isRunning: Boolean

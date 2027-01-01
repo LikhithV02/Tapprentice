@@ -58,7 +58,8 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun AgentPanel(session: ScreenAgentSession, onFocusable: (Boolean) -> Unit, onDrag: (Float) -> Unit) {
-    AppTheme {
+    val look by session.settings.look.collectAsState()
+    AppTheme(look) {
         val c = LocalAppColors.current
         val t = LocalAppType.current
         val ui by session.ui.collectAsState()
@@ -168,7 +169,7 @@ private fun headline(ui: SessionUi): String = when {
         is AgentState.AwaitingAnswer -> s.question
         is AgentState.AwaitingUser -> s.instruction
         AgentState.Interrupted -> "Stopped"
-        is AgentState.Completed -> "Done"
+        is AgentState.Completed -> if (s.yours) "Over to you" else "Done"
         is AgentState.Failed -> "Couldn't finish"
     }
 }

@@ -2,10 +2,14 @@ package com.tapprentice.settings
 
 import android.content.Context
 import android.util.Log
+import com.tapprentice.ui.theme.Look
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
 /**
- * The user's own Gemini key, encrypted, and names they have corrected. Both sit in the no-backup
+ * The user's own Gemini key, encrypted, names they have corrected, and apps to stay out of. All sit in the no-backup
  * folder, which other apps can't read and which is never copied to a Google account or a new phone.
  */
 class AgentSettings(context: Context) {
@@ -14,6 +18,35 @@ class AgentSettings(context: Context) {
     private val plain = File(context.noBackupFilesDir, "gemini_api_key")
     private val vault = KeyVault("gemini_key")
     private val names = File(context.noBackupFilesDir, "learned_names")
+
+    private val closed = File(context.noBackupFilesDir, "restricted_apps")
+    @Volatile private var closedNow: Set<String> = runCatching { closed.readLines().filter { it.isNotBlank() }.toSet() }.getOrDefault(emptySet())
+
+    /** Packages the agent must stay out of. */
+    val restricted: Set<String> get() = closedNow
+
+    /** False when it could not be saved. Then nothing has changed. */
+    fun restrict(packages: Set<String>): Boolean = try {
+        // Written beside the old list first, so that a full disk can't leave half a list.
+        val next = File(closed.path + ".new")
+        next.writeText(packages.joinToString("\n"))
+        check(next.renameTo(closed))
+        closedNow = packages
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "Could not save the restricted apps", e)
+        false
+    }
+
+    private val lookFile = File(context.noBackupFilesDir, "look")
+    private val _look = MutableStateFlow(runCatching { Look.valueOf(lookFile.readText().trim()) }.getOrDefault(Look.PHONE))
+    /** Light, dark, or the same as the phone. */
+    val look: StateFlow<Look> = _look.asStateFlow()
+
+    fun choose(look: Look) {
+        _look.value = look
+        runCatching { lookFile.writeText(look.name) }.onFailure { Log.w(TAG, "Could not save the look", it) }
+    }
 
     /** Names the user corrected, newest last, so they are heard right the next time. */
     var learned: List<String>

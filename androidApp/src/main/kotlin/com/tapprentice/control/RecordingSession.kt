@@ -25,7 +25,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Watches the user do a task once. Everything stays in memory until the user has reviewed it. */
 class RecordingSession(private val context: Context, private val agent: ScreenAgentSession, private val onDone: (Draft) -> Unit) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val policy = SafetyPolicy(context.packageName)
+    private val policy = SafetyPolicy(context.packageName) { agent.settings.restricted }
     private val turn = Mutex()
     private var recorder: Recorder? = null
     private var layer: TouchLayer? = null

@@ -35,10 +35,15 @@ private fun appType(heading: FontFamily, text: FontFamily) = AppType(
     small = TextStyle(fontFamily = text, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
 )
 
-/** Follows the phone's light or dark setting. */
+/** Light or dark, as the user chose in Settings. */
+enum class Look { PHONE, LIGHT, DARK }
+
 @Composable
-fun AppTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+fun Look.isDark(): Boolean = when (this) { Look.PHONE -> isSystemInDarkTheme(); Look.LIGHT -> false; Look.DARK -> true }
+
+@Composable
+fun AppTheme(look: Look = Look.PHONE, content: @Composable () -> Unit) {
+    val dark = look.isDark()
     val c = if (dark) DarkColors else LightColors
     val heading = FontFamily(
         Font(Res.font.bricolage_grotesque, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700), FontVariation.Setting("opsz", 32f))),
