@@ -59,6 +59,8 @@ sealed interface AgentOutcome {
 class TaskContext(goal: String, val note: String? = null) {
     var goal: String = goal
         private set
+    /** Who gets which message, once the user has seen it in full and pressed Start. A correction ends it. */
+    var approval: SendApproval? = null
     val history = mutableListOf<String>()
     /** The steps that worked, for repeating the task. */
     val recorded = mutableListOf<SavedStep>()
@@ -73,12 +75,14 @@ class TaskContext(goal: String, val note: String? = null) {
     /** Replaces a request that was misheard. What was already done stays known. */
     fun revise(corrected: String) {
         goal = corrected
+        approval = null
         recorded.clear()
         history += "The user corrected the request to: $corrected. Steps above used the wrong words"
         amended = true
     }
 
     fun amend(text: String) {
+        approval = null
         goal = "$goal. The user then corrected this: \"$text\""
         amended = true
     }
@@ -102,6 +106,7 @@ class AgentLoop(
     private val steps = StepRunner(screen, user, policy)
 
     suspend fun run(task: TaskContext, mode: AgentMode): AgentOutcome {
+        steps.approval = task.approval
         try {
             if (!alwaysPlan && mode == AgentMode.ACT && task.history.isEmpty() && !task.amended) quickStart(task)?.let { return it }
             if (task.note != null && task.note !in task.history) task.history += task.note

@@ -10,6 +10,9 @@ internal val AgentAction.isGesture: Boolean
 /** The one way to the screen, for planned and for recorded steps: check the rules, find the control again, act, and see what came of it. */
 class StepRunner(private val screen: ScreenPort, private val user: UserPort, private val policy: SafetyPolicy) {
 
+    /** What the user has already said yes to, if this task sends something. */
+    var approval: SendApproval? = null
+
     sealed interface Result {
         /** The task is over, for example because the user said no. */
         class Ended(val outcome: AgentOutcome) : Result
@@ -24,7 +27,8 @@ class StepRunner(private val screen: ScreenPort, private val user: UserPort, pri
         val target = action.targetId?.let(current::element)
         val label = AgentLoop.describe(action, target)
         refuseToOpen(action)?.let { return Result.Ended(it) }
-        judge(action, current, goal, label, target)?.let { return Result.Ended(it) }
+        val preApproved = action is AgentAction.Tap && policy.isOnlyASend(action, current, goal) && approval?.covers(target, current) == true
+        if (!preApproved) judge(action, current, goal, label, target)?.let { return Result.Ended(it) }
         if (screen.isUserBusy()) return Result.Ended(AgentOutcome.HandedBack(ON_CALL))
 
         // Planning and permission take seconds, and lists move. Act only on the control that was judged above.
@@ -39,6 +43,11 @@ class StepRunner(private val screen: ScreenPort, private val user: UserPort, pri
             live = fresh
             liveAction = moved
         }
+        if (preApproved) {
+            // Compared again with what is there now. If it changed, it is judged anew.
+            if (approval?.covers(liveAction.targetId?.let(live::element), live) != true) return Result.Moved(live)
+            approval?.end()
+        } else if (action is AgentAction.Tap || action is AgentAction.TapPoint) approval?.watch(targetOf(liveAction, live), live)
 
         user.onState(AgentState.Executing(label))
         val result = screen.perform(liveAction, live)
@@ -48,6 +57,9 @@ class StepRunner(private val screen: ScreenPort, private val user: UserPort, pri
         val after = look()
         return Result.Did(liveAction, live, after, verify(liveAction, live, after, result), result)
     }
+
+    private fun targetOf(action: AgentAction, view: ScreenSnapshot) =
+        if (action is AgentAction.TapPoint) view.elementAt(action.x, action.y) else action.targetId?.let(view::element)
 
     /** Null when the step may run, otherwise how the task ends. */
     suspend fun judge(action: AgentAction, current: ScreenSnapshot, goal: String, label: String, target: UiElement?): AgentOutcome? {

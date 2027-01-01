@@ -302,4 +302,27 @@ class AgentLoopTest {
         assertIs<AgentOutcome.Failed>(run(stuck, Script(*Array(6) { "do: tap 5" }), goal = "type 555555 on the calculator"))
         assertEquals(2, stuck.performed.size)
     }
+
+    private fun conversation(typed: String?) = screen(
+        el(1, "Asha", "item").copy(bounds = Bounds(0, 50, 900, 150)), el(2, "Message", "field", typed).copy(editable = true, fullText = typed, bounds = Bounds(0, 1800, 800, 1900)),
+        el(3, "Send", "icon").copy(bounds = Bounds(800, 1800, 900, 1900)),
+    )
+
+    private fun sendTask(goal: String) = TaskContext(goal).also { it.approval = SendApproval.of(goal) }
+
+    @Test
+    fun aMessageTheUserApprovedIsSentWithoutAsking() {
+        val phone = FakePhone(conversation("On my way")) { now = conversation(null) }; val user = FakeUser()
+        run(phone, Script("do: tap #3", "do: done Sent"), user, task = sendTask("Send “On my way” to Asha"))
+        assertTrue(user.confirmations.isEmpty())
+    }
+
+    @Test
+    fun aChangedOrCorrectedMessageAsks() {
+        for (task in listOf(sendTask("Send “On my way now” to Asha"), sendTask("Send “On my way” to Asha").also { it.amend("to Ravi instead") }, TaskContext("Send “On my way” to Asha"))) {
+            val user = FakeUser()
+            run(FakePhone(conversation("On my way")), Script("do: tap #3"), user, task = task)
+            assertEquals(1, user.confirmations.size, task.goal)
+        }
+    }
 }

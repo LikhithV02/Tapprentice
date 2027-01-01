@@ -2,7 +2,8 @@ package com.tapprentice.agent
 
 sealed interface Verdict {
     data object Allow : Verdict
-    data class Confirm(val reason: String) : Verdict
+    /** [sends] when the only thing to ask about is that it sends something. */
+    data class Confirm(val reason: String, val sends: Boolean = false) : Verdict
     /** The agent must never do this. The user can still do it by hand. */
     data class Block(val reason: String) : Verdict
 }
@@ -58,12 +59,15 @@ class SafetyPolicy(private val ownPackage: String) {
         val isSettingsResult = screen.packageName in SETTINGS_SEARCH && target.role == "item"
         // Beside a switch or option these name the setting: "Dial pad tones", "Use 24-hour format".
         val sensitive = sensitiveWord(target)?.takeUnless { it in SETTING_NOUNS && (target.changesOption || isSettingsResult) }
-        if (sensitive != null) return Verdict.Confirm("This looks like a \"$sensitive\" action.")
+        if (sensitive != null) return Verdict.Confirm("This looks like a \"$sensitive\" action.", sends = SendApproval.isSend(target))
         if (MONEY.containsMatchIn(target.label) && target.role == "button") return Verdict.Confirm("This button shows a price.")
         if (target.changesOption && !TaskIntent.asksForChange(goal)) return Verdict.Confirm("This changes a setting, and you didn't ask for that.")
         if (!target.hasReadableLabel) return Verdict.Confirm("This control has no label, so I can't tell what it does.")
         return Verdict.Allow
     }
+
+    /** True when a yes to the message itself is all this step needs. Payment pages and the like are never such a step. */
+    fun isOnlyASend(action: AgentAction, screen: ScreenSnapshot, goal: String): Boolean = (evaluate(action, screen, goal) as? Verdict.Confirm)?.sends == true
 
     /** The small cross inside a search bar. "Clear" beside anything else may delete something. */
     private fun emptiesSearchBox(e: UiElement, screen: ScreenSnapshot): Boolean {

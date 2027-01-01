@@ -20,6 +20,7 @@ import com.tapprentice.agent.CommandRouter
 import com.tapprentice.agent.ConfirmationRequest
 import com.tapprentice.agent.Heard
 import com.tapprentice.agent.SafetyPolicy
+import com.tapprentice.agent.SendApproval
 import com.tapprentice.agent.SpeechRepair
 import com.tapprentice.agent.TaskContext
 import com.tapprentice.agent.TaskIntent
@@ -149,7 +150,7 @@ class ScreenAgentSession(
     /** A routine follows its steps, so what is said meanwhile can stop it or answer it, but not change it. */
     private var inRoutine = false
 
-    override fun run(goal: String, onEnd: (TaskReport) -> Unit): String? = begin(TaskContext(goal), onEnd, needsGemini = true) { start(it) }
+    override fun run(goal: String, onEnd: (TaskReport) -> Unit): String? = begin(TaskContext(goal).also { it.approval = SendApproval.of(goal) }, onEnd, needsGemini = true) { start(it) }
 
     override fun run(routine: Routine, values: Map<String, String>, onEnd: (TaskReport) -> Unit): String? =
         begin(TaskContext("Run ${routine.name}"), onEnd, needsGemini = false) { start(it, routine, values) }

@@ -139,7 +139,7 @@ class MainActivity : ComponentActivity() {
             Text(
                 "Ask for something to be done on your phone, by voice or text. Your chats go to Google's Gemini with your own key. While a session is on, so do your requests, what the microphone hears, " +
                     "the text on your screen and the names of your apps. With a free key, " +
-                    "Google may use them to improve its products. You are asked before anything is sent, bought or deleted.",
+                    "Google may use them to improve its products. Messages you approve with Start are sent without asking again. You are asked before anything else is sent, deleted, posted or called. Payments are always yours to make.",
                 color = c.inkSoft, style = t.body,
             )
 

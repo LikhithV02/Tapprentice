@@ -140,6 +140,7 @@ private fun RunForm(r: Routine, controller: RoutineController, phoneReady: Boole
     r.parts.forEach { p ->
         AppField(p.name, values[p.name].orEmpty(), { values = values + (p.name to it); problem = null }, placeholder = "Recorded: ${p.example.take(60)}")
     }
+    if (r.sends) Text("Start also sends it. I ask again only if something on the screen is different.", color = LocalAppColors.current.inkSoft, style = LocalAppType.current.small)
     problem?.let { Careful(it) }
     if (phoneReady) AppButton("Start", Modifier.fillMaxWidth(), enabled = r.parts.all { !values[it.name].isNullOrBlank() }) {
         problem = controller.run(r, values)

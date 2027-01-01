@@ -254,4 +254,38 @@ class RoutineRunnerTest {
         assertEquals(1, find(routine.steps[2], e(1, "Type a message", "field", viewId = "c:id/entry")))
         assertEquals(1, find(SavedStep("tap", "chat", "icon", "new chat", "c:id/new_chat"), e(1, "new chat", "icon", viewId = "c:id/new_chat")))
     }
+
+    /** A conversation that says above the messages whose it is. */
+    private fun named(title: String, list: ScreenSnapshot = people("Rahul", "Asha")) = Phone(home) { a, t ->
+        fun open(text: String?) = talk(text).let { s -> s.copy(elements = s.elements.map { it.copy(bounds = Bounds(0, 1000 + it.id * 100, 1000, 1090 + it.id * 100)) } + e(0, title, "text").copy(bounds = Bounds(0, 100, 1000, 190))).withFullText() }
+        when {
+            a is AgentAction.OpenApp -> now = list
+            a is AgentAction.Tap && now == list -> now = open(null)
+            a is AgentAction.Type -> now = open(a.text)
+            a is AgentAction.Tap && t?.viewId == "c:id/send" -> now = open(null).let { it.copy(elements = it.elements + e(9, "Sent")) }
+        }
+    }
+    private fun ScreenSnapshot.withFullText() = copy(elements = elements.map { if (it.editable) it.copy(fullText = it.value) else it })
+
+    @Test
+    fun whatTheUserAgreedToIsSentWithoutAskingAgain() {
+        val phone = named("Asha"); val user = User(allow = false)
+        assertIs<AgentOutcome.Done>(run(phone, user = user).outcome)
+        assertEquals("Tap Send", phone.done.last()); assertTrue(user.asked.isEmpty())
+    }
+
+    @Test
+    fun theWrongConversationStillAsks() {
+        val phone = named("Rahul"); val user = User(allow = false)
+        assertIs<AgentOutcome.HandedBack>(run(phone, user = user).outcome)
+        assertEquals(1, user.asked.size); assertTrue("Tap Send" !in phone.done)
+    }
+
+    @Test
+    fun aSecondMessageInTheSameRunAsks() {
+        val twice = routine.copy(steps = routine.steps + routine.steps.takeLast(2)); val user = User()
+        val phone = named("Asha")
+        assertIs<AgentOutcome.Done>(run(phone, user = user, r = twice).outcome)
+        assertEquals(1, user.asked.size)
+    }
 }

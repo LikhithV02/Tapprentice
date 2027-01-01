@@ -11,6 +11,7 @@ import com.tapprentice.agent.PhoneKey
 import com.tapprentice.agent.SafetyPolicy
 import com.tapprentice.agent.SavedStep
 import com.tapprentice.agent.ScreenPort
+import com.tapprentice.agent.SendApproval
 import com.tapprentice.agent.ScreenSnapshot
 import com.tapprentice.agent.ScrollDirection
 import com.tapprentice.agent.SettingsPanel
@@ -52,6 +53,7 @@ class RoutineRunner(
             ?.let { return end(AgentOutcome.Failed("${it.text} is not on this phone.")) }
 
         val better = routine.steps.map { listOf(it) }.toMutableList()
+        var sent = false
         for ((i, step) in filled.withIndex()) {
             val words = step.inWords()
             fun stopped(o: AgentOutcome) = when (o) {
@@ -59,8 +61,10 @@ class RoutineRunner(
                 is AgentOutcome.HandedBack -> AgentOutcome.HandedBack("Stopped at step ${i + 1}, $words. ${o.message}" + doneSoFar(filled, i))
                 is AgentOutcome.Done -> o
             }
+            // Once Gemini has chosen a step, where it led is for the user to check.
+            steps.approval = if (!sent && helped.isEmpty() && SendApproval.isSend(step)) SendApproval.of(filled.take(i)) else null
             when (val r = perform(step, afterOpening = i > 0 && filled[i - 1].action == "open_app")) {
-                Did -> user.onStep(words)
+                Did -> { if (SendApproval.isSend(step)) sent = true; user.onStep(words) }
                 is Ended -> return end(stopped(r.outcome))
                 Lost -> {
                     val task = TaskContext(words, "This is one step of the routine \"${routine.name}\". Its control was not found where it was recorded. Do only this step, then reply done. Do not do what comes after it")

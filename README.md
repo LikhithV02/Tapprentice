@@ -12,7 +12,7 @@ For personal use, with your own Gemini API key. There is no server and no accoun
   your app names go to Google's Gemini. With a free key, Google may use them to improve its products.
 - **It refuses to handle payments.** It won't open or read known payment, banking and trading apps, or pages that look like a
   UPI PIN, card or checkout screen. It recognises English wording only and can miss one, so watch it near payments.
-- **WhatsApp bans numbers for automated or bulk messaging.** Sending always needs your tap.
+- **WhatsApp bans numbers for automated or bulk messaging.** A message you approve with Start is sent without asking again, so don't use it for many people.
 - It comes without warranty. See [LICENSE](LICENSE).
 
 ## Build

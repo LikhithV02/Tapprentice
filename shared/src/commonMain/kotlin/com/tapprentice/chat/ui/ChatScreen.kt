@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tapprentice.agent.SavedStep
+import com.tapprentice.agent.SendApproval
 import com.tapprentice.chat.Chat
 import com.tapprentice.chat.ChatController
 import com.tapprentice.chat.Message
@@ -189,6 +190,7 @@ private fun TaskCard(m: Message, phoneReady: Boolean, onStart: (Message) -> Unit
         if (m.result.isNotEmpty()) SelectionContainer { Text(m.result, color = c.ink, style = t.body) }
         if (m.recording.isNotEmpty()) TextAction("Save as routine") { onSaveRoutine(m.recording) }
         if (m.task == TaskState.PROPOSED) {
+            if (m.routine == null && SendApproval.of(m.text) != null) Text("Start also sends it. I ask again only if something on the screen is different.", color = c.inkSoft, style = t.small)
             if (!phoneReady) Text("I need screen access for this. You can turn it on in Settings.", color = c.inkSoft, style = t.small)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AppButton("Not now", Modifier.weight(1f), Tone.QUIET) { onCancel(m) }

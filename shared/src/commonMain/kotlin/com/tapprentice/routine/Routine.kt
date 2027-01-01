@@ -1,6 +1,7 @@
 package com.tapprentice.routine
 
 import com.tapprentice.agent.SavedStep
+import com.tapprentice.agent.SendApproval
 import kotlinx.coroutines.flow.Flow
 
 /** Something that changes each time. [example] is what it was when recorded. */
@@ -9,6 +10,9 @@ data class Part(val name: String, val example: String)
 data class Routine(val id: Long = 0, val name: String, val steps: List<SavedStep>, val parts: List<Part>, val updatedAt: Long = 0) {
 
     /** The steps with [values], by part name, in place of what was recorded. */
+    /** It can send something, which pressing Start agrees to. */
+    val sends: Boolean get() = steps.any(SendApproval::isSend)
+
     fun filled(values: Map<String, String>): List<SavedStep> = steps.map { s -> s.copy(text = fill(s.text, values), label = fill(s.label, values)) }
 
     /** The other way round: a step that was just done with [values], as it would have been recorded. */
