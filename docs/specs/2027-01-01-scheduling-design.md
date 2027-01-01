@@ -1,6 +1,6 @@
 # Stage 4, scheduling: design
 
-Date: 1 January 2027. Status: waiting for approval. Builds on [record and repeat](2026-12-31-record-and-repeat-design.md).
+Date: 1 January 2027. Status: approved and built. See the results at the end. Builds on [record and repeat](2026-12-31-record-and-repeat-design.md).
 Stage 3 is on hold, and nothing here needs it. Screens: page "Stage 4" of <https://claude.ai/artifact/UJPfsKKPVgZocobnmL36PV> (private).
 
 ## What it does
@@ -117,8 +117,8 @@ Checked on 1 January 2027 against Android's pages on [alarms](https://developer.
   run starts without it. You can still type in the panel.
 - **Force stop** clears the alarms and turns off screen access. Nothing can run until you open the app, which then says so and sets the alarms again.
 
-**To try first, before building the rest:** an exact alarm may start the session's background service, but Android's list does not clearly cover starting it
-when you unlock the phone yourself. **Unlock and run** is a press in the app, which is allowed. If the other is refused, the run uses the screen access service alone, which Android keeps alive anyway, with an ordinary
+**Starting after an unlock.** Android's list does not clearly cover starting the session's background service when you unlock the phone yourself. It was
+allowed on an Android 15 emulator. If a phone refuses it, the run uses the screen access service alone, which Android keeps alive anyway, with an ordinary
 notification that has **End session**.
 
 ## How it is built
@@ -127,10 +127,10 @@ notification that has **End session**.
 |---|---|
 | `shared/plan/Plan` | Routine, values, time, start date, repeat, end, how long to wait, last result |
 | `shared/plan/Repeat` | Works out the next time from the start date, the repeat and the end. Plain Kotlin, and where clock changes are handled |
-| `shared/plan/PlanRunner` | Decides to run, wait, or miss, and saves the result. It knows nothing about Android |
+| `shared/plan/PlanController` | Decides to run, wait, or miss, and saves the result. It knows nothing about Android |
 | `shared/plan/ui` | Time and repeat, and the Planned list |
 | `androidApp/plan/Alarms` | Sets one alarm, for the nearest plan. Receives it, and restarts, updates and clock changes |
-| `ScreenAgentService` | Says when the phone is unlocked |
+| `TapprenticeApp` | Hears when the phone is unlocked. The message comes from Android's System UI, so the receiver has to be open to other apps. Only the system may send it |
 | `androidApp/plan/AlarmActivity` | The alarm over the lock screen |
 | `AgentPanel` | The 10 seconds |
 
@@ -150,7 +150,7 @@ On iPhone, no app can tap in other apps, so this design is for Android.
 | Two plans at the same time | One after the other, each with its own 10 seconds |
 | The routine was changed and asks for a new value | The plan is paused, and the list says what is missing |
 | The phone was off at the time | Missed, unless it is back on and unlocked within the hour |
-| The clocks change | A time that is skipped runs at the next minute that exists. A time that comes twice runs once |
+| The clocks change | A time that is skipped runs later by as much as the clocks moved. A time that comes twice runs once |
 | The phone's battery saver delays the app | The late run still has to fit in the hour. If it happens often, the list explains how to allow background use |
 
 ## Not in this stage
