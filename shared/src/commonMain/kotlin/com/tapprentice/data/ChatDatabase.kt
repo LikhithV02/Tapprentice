@@ -12,7 +12,16 @@ import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.RoomDatabaseConstructor
 import androidx.room.Update
+import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.Flow
+import com.tapprentice.chat.ChatStore
+import com.tapprentice.routine.RoutineStore
 
 @Entity(tableName = "chats")
 data class ChatRow(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val updatedAt: Long)
@@ -63,11 +72,46 @@ interface ChatDao {
     suspend fun changeTasks(from: String, to: String)
 }
 
-@Database(entities = [ChatRow::class, MessageRow::class], version = 1)
+@Entity(tableName = "routines")
+data class RoutineRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    /** SavedStep as JSON. */
+    val steps: String,
+    val parts: String,
+    val updatedAt: Long,
+)
+
+@Dao
+interface RoutineDao {
+    @Query("SELECT * FROM routines ORDER BY updatedAt DESC")
+    fun routines(): Flow<List<RoutineRow>>
+
+    @Upsert suspend fun save(routine: RoutineRow): Long
+
+    @Query("DELETE FROM routines WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Database(entities = [ChatRow::class, MessageRow::class, RoutineRow::class], version = 2)
 @ConstructedBy(ChatDatabaseConstructor::class)
 abstract class ChatDatabase : RoomDatabase() {
     abstract fun dao(): ChatDao
+    abstract fun routineDao(): RoutineDao
 }
 
 @Suppress("NO_ACTUAL_FOR_EXPECT")
 expect object ChatDatabaseConstructor : RoomDatabaseConstructor<ChatDatabase>
+
+private val addRoutines = object : Migration(1, 2) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("CREATE TABLE IF NOT EXISTS `routines` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `steps` TEXT NOT NULL, `parts` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL)")
+    }
+}
+
+/** Everything that is kept on the phone. */
+class Storage internal constructor(builder: RoomDatabase.Builder<ChatDatabase>) {
+    private val database = builder.setDriver(BundledSQLiteDriver()).setQueryCoroutineContext(Dispatchers.IO).addMigrations(addRoutines).build()
+    val chats: ChatStore = RoomChatStore(database.dao())
+    val routines: RoutineStore = RoomRoutineStore(database.routineDao())
+}

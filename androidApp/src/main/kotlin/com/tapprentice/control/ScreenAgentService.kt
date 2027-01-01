@@ -76,6 +76,7 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.packageName != packageName) lastEventAt = SystemClock.uptimeMillis()
+        app.recording.onEvent(event)
     }
 
     override fun onInterrupt() = session.stopTask()
@@ -94,6 +95,7 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
         if (_connected.value !== this) return
         _connected.value = null
         session.endSession()
+        app.recording.stop()
         overlay.hide()
         liveNodes = emptyList()
     }
@@ -112,7 +114,9 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) clearCache()
         val root = appRoot() ?: return@withContext unreadable("the front app did not share its content")
         val nodes = ArrayList<AccessibilityNodeInfo>(256)
-        val tree = copy(root, nodes, 0) ?: return@withContext null
+        val front = copy(root, nodes, 0) ?: return@withContext null
+        val panes = otherPanes(root).mapNotNull { copy(it, nodes, 0) }
+        val tree = if (panes.isEmpty()) front else UiNode(handle = -1, bounds = front.bounds, children = (panes + front).sortedBy { it.bounds.left })
         val pkg = root.packageName?.toString().orEmpty()
         val size = screenSize()
         val id = ++captureId
@@ -130,6 +134,17 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
         val candidates = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
         val front = candidates.firstOrNull { it.isFocused } ?: candidates.firstOrNull { it.isActive } ?: candidates.maxByOrNull { it.layer }
         return front?.root ?: rootInActiveWindow?.takeIf { it.packageName != packageName }
+    }
+
+    /**
+     * On tablets and foldables an app can show two pages side by side, each in its own window. Only windows
+     * beside the front one count. What lies behind a dialog can't be used and must not be offered.
+     */
+    private fun otherPanes(front: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
+        val area = android.graphics.Rect().also(front::getBoundsInScreen)
+        return windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.id != front.windowId }
+            .filter { w -> android.graphics.Rect().also(w::getBoundsInScreen).let { !it.isEmpty && !android.graphics.Rect.intersects(it, area) } }
+            .mapNotNull { it.root }.filter { it.packageName == front.packageName }
     }
 
     private fun copy(node: AccessibilityNodeInfo, into: MutableList<AccessibilityNodeInfo>, depth: Int): UiNode? {
@@ -225,6 +240,7 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         labels.clear() // the language may have changed
+        app.recording.onTurned()
     }
 
     override fun apps(): List<InstalledApp> {

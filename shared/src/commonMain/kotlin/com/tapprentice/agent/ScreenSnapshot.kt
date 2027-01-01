@@ -61,6 +61,8 @@ data class UiElement(
     val hasReadableLabel: Boolean = true,
     /** This is a row with a switch or option in it, so tapping it may flip that. */
     val holdsOption: Boolean = false,
+    /** All that is typed in a field, as it is. Never shown to the model, and null for secrets. */
+    val fullText: String? = null,
 ) {
     /** The label and the developer's own id, as plain words. */
     val words: String get() = plainWords(label, viewId)
@@ -230,6 +232,7 @@ object ScreenSerializer {
                 focused = node.focused,
                 hasReadableLabel = readable.isNotEmpty() || node.scrollable,
                 holdsOption = !node.scrollable && holdsOption(node),
+                fullText = if (node.editable && !secret) node.text else null,
             )
         } else if (shown && !consumed) {
             val label = ownLabel(node)

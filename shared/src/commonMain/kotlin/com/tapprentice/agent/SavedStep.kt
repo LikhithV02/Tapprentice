@@ -24,6 +24,8 @@ data class SavedStep(
     val text: String = "",
     /** Enter was pressed after typing. */
     val submit: Boolean = false,
+    /** "on" or "off" for a switch that is set, not just tapped. */
+    val state: String = "",
 ) {
     companion object {
         /** Null for actions that are not worth repeating, such as waiting. */
@@ -63,14 +65,14 @@ data class SavedStep(
         fun encode(steps: List<SavedStep>): String = JsonArray(steps.map { s ->
             buildJsonObject {
                 put("action", s.action)
-                listOf("app" to s.app, "role" to s.role, "label" to s.label, "id" to s.viewId, "text" to s.text).forEach { (k, v) -> if (v.isNotEmpty()) put(k, v) }
+                listOf("app" to s.app, "role" to s.role, "label" to s.label, "id" to s.viewId, "text" to s.text, "state" to s.state).forEach { (k, v) -> if (v.isNotEmpty()) put(k, v) }
                 if (s.submit) put("submit", true)
             }
         }).toString()
 
         fun decode(json: String): List<SavedStep> = if (json.isEmpty()) emptyList() else Json.parseToJsonElement(json).jsonArray.map { e ->
             fun get(key: String) = (e.jsonObject[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
-            SavedStep(get("action"), get("app"), get("role"), get("label"), get("id"), get("text"), get("submit") == "true")
+            SavedStep(get("action"), get("app"), get("role"), get("label"), get("id"), get("text"), get("submit") == "true", get("state"))
         }
     }
 }

@@ -1,7 +1,5 @@
 package com.tapprentice.data
 
-import androidx.room.RoomDatabase
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.tapprentice.agent.SavedStep
 import com.tapprentice.agent.nowMillis
 import com.tapprentice.chat.Chat
@@ -9,12 +7,9 @@ import com.tapprentice.chat.ChatStore
 import com.tapprentice.chat.Message
 import com.tapprentice.chat.Role
 import com.tapprentice.chat.TaskState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 import kotlinx.coroutines.flow.map
 
-class RoomChatStore(builder: RoomDatabase.Builder<ChatDatabase>) : ChatStore {
-    private val dao = builder.setDriver(BundledSQLiteDriver()).setQueryCoroutineContext(Dispatchers.IO).build().dao()
+class RoomChatStore(private val dao: ChatDao) : ChatStore {
 
     override fun chats() = dao.chats().map { rows -> rows.map { Chat(it.id, it.title, it.updatedAt) } }
     override fun messages(chatId: Long) = dao.messages(chatId).map { rows -> rows.map(::message) }

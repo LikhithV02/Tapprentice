@@ -27,6 +27,7 @@ import com.tapprentice.agent.UserPort
 import com.tapprentice.chat.PhoneAgent
 import com.tapprentice.chat.TaskReport
 import com.tapprentice.chat.TaskState
+import com.tapprentice.app
 import com.tapprentice.geminiHttp
 import com.tapprentice.settings.AgentSettings
 import com.tapprentice.voice.MicrophoneSpeech
@@ -125,6 +126,7 @@ class ScreenAgentSession(
     private var openedByChat = false
     override val ready: StateFlow<Boolean> = ScreenAgentService.connected.map { it != null }.stateIn(scope, SharingStarted.Eagerly, false)
 
+    val isBusy: Boolean get() = isTaskRunning
     private val isTaskRunning: Boolean get() = taskJob?.isActive == true || switchJob?.isActive == true
 
     fun canListen(): Boolean =
@@ -133,6 +135,7 @@ class ScreenAgentSession(
     /** Call while Tapprentice is on screen: Android only grants background microphone use to services started then. */
     fun startSession(mode: AgentMode): Boolean {
         val service = ScreenAgentService.connected.value?.takeIf { it.isAlive } ?: return false
+        if (context.app.recording.isActive) return false
         _ui.value = SessionUi(active = true, mode = mode)
         ScreenAgentForegroundService.start(context, microphone = canListen())
         service.showOverlay()
@@ -143,6 +146,7 @@ class ScreenAgentSession(
 
     override fun run(goal: String, onEnd: (TaskReport) -> Unit): String? {
         if (isTaskRunning) return "Another task is still running. Stop it first."
+        if (context.app.recording.isActive) return "Finish the recording first."
         if (!_ui.value.active) {
             if (!startSession(AgentMode.ACT)) return "Turn on screen access for Tapprentice first."
             openedByChat = true

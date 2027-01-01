@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -42,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -53,12 +56,16 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.tapprentice.agent.AgentMode
 import com.tapprentice.chat.ui.ChatScreen
+import com.tapprentice.routine.ui.ReviewScreen
+import com.tapprentice.routine.ui.RoutinesScreen
 import com.tapprentice.control.PillButton
 import com.tapprentice.control.ScreenAgentService
 import com.tapprentice.ui.theme.AppTheme
 import com.tapprentice.ui.theme.LocalAppColors
 
-/** Chat, with settings behind it. */
+private enum class Page { CHAT, SETTINGS, ROUTINES }
+
+/** Chat, with routines and settings behind it. */
 class MainActivity : ComponentActivity() {
     private val session by lazy { app.session }
     private val settings by lazy { app.settings }
@@ -70,12 +77,30 @@ class MainActivity : ComponentActivity() {
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         setContent {
             AppTheme {
-                var inSettings by rememberSaveable { mutableStateOf(false) }
-                if (inSettings) {
-                    BackHandler { inSettings = false }
-                    Setup { inSettings = false }
-                } else {
-                    ChatScreen(app.chat, hasKey = settings.key != null, onSettings = { inSettings = true }, onTaskStarted = { moveTaskToBack(true) })
+                var page by rememberSaveable { mutableStateOf(Page.CHAT) }
+                var problem by remember { mutableStateOf<String?>(null) }
+                val draft by app.routines.draft.collectAsState()
+                val phoneReady by session.ready.collectAsState()
+                if (page != Page.CHAT) BackHandler { page = Page.CHAT }
+                val unsaved = draft
+                when {
+                    unsaved != null -> {
+                        // Back must not throw a recording away. The screen has its own way out, which asks first.
+                        BackHandler { }
+                        // Saved or discarded, this is where it came from.
+                        LaunchedEffect(Unit) { page = Page.ROUTINES }
+                        ReviewScreen(app.routines, unsaved)
+                    }
+                    page == Page.SETTINGS -> Setup { page = Page.CHAT }
+                    page == Page.ROUTINES -> RoutinesScreen(
+                        app.routines, phoneReady, problem,
+                        onRecord = { problem = app.recording.start(); if (problem == null) moveTaskToBack(true) },
+                        onSettings = { page = Page.SETTINGS }, onBack = { page = Page.CHAT },
+                    )
+                    else -> ChatScreen(
+                        app.chat, hasKey = settings.key != null, onSettings = { page = Page.SETTINGS }, onTaskStarted = { moveTaskToBack(true) },
+                        onRoutines = { page = Page.ROUTINES }, onSaveRoutine = app.routines::review,
+                    )
                 }
             }
         }
@@ -192,7 +217,7 @@ class MainActivity : ComponentActivity() {
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { save() }),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Gemini API key" },
                 )
             }
             PillButton("Save", c.accent, c.accentDim) { save() }

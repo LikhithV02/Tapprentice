@@ -50,12 +50,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tapprentice.agent.SavedStep
 import com.tapprentice.chat.Chat
 import com.tapprentice.chat.ChatController
 import com.tapprentice.chat.Message
@@ -66,7 +69,9 @@ import kotlinx.coroutines.launch
 
 /** [onTaskStarted] should move the app out of the way, because the agent never works on its own screen. */
 @Composable
-fun ChatScreen(controller: ChatController, hasKey: Boolean, onSettings: () -> Unit, onTaskStarted: () -> Unit) {
+fun ChatScreen(
+    controller: ChatController, hasKey: Boolean, onSettings: () -> Unit, onTaskStarted: () -> Unit, onRoutines: () -> Unit, onSaveRoutine: (List<SavedStep>) -> Unit,
+) {
     val c = LocalAppColors.current
     val ui by controller.ui.collectAsState()
     val chats by controller.chats.collectAsState(emptyList())
@@ -78,7 +83,7 @@ fun ChatScreen(controller: ChatController, hasKey: Boolean, onSettings: () -> Un
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
-            Chats(chats, ui.chatId, onOpen = { controller.open(it); scope.launch { drawer.close() } }, onDelete = controller::delete)
+            Chats(chats, ui.chatId, onOpen = { controller.open(it); scope.launch { drawer.close() } }, onDelete = controller::delete, onRoutines = onRoutines)
         },
     ) {
         Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -94,7 +99,7 @@ fun ChatScreen(controller: ChatController, hasKey: Boolean, onSettings: () -> Un
             val partial = ui.partial.takeIf { ui.replyingTo != null && ui.replyingTo == ui.chatId }
             Conversation(
                 messages, partial, phoneReady, Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth(),
-                onStart = { if (controller.startTask(it)) onTaskStarted() }, onCancel = controller::cancelTask, onSettings = onSettings,
+                onStart = { if (controller.startTask(it)) onTaskStarted() }, onCancel = controller::cancelTask, onSettings = onSettings, onSaveRoutine = onSaveRoutine,
             )
             ui.error?.let { Problem(it, ui.canRetry, controller::retry, controller::dismissError) }
             if (!hasKey) Notice("Add your Gemini API key to start chatting.", "Add key", onSettings)
@@ -106,7 +111,7 @@ fun ChatScreen(controller: ChatController, hasKey: Boolean, onSettings: () -> Un
 @Composable
 private fun Conversation(
     messages: List<Message>, partial: String?, phoneReady: Boolean, modifier: Modifier,
-    onStart: (Message) -> Unit, onCancel: (Message) -> Unit, onSettings: () -> Unit,
+    onStart: (Message) -> Unit, onCancel: (Message) -> Unit, onSettings: () -> Unit, onSaveRoutine: (List<SavedStep>) -> Unit,
 ) {
     val c = LocalAppColors.current
     if (messages.isEmpty() && partial == null) {
@@ -132,7 +137,7 @@ private fun Conversation(
                     }
                 }
                 Role.ASSISTANT -> if (m.text.isNotBlank()) Reply(m.text)
-                Role.TASK -> TaskCard(m, phoneReady, onStart, onCancel, onSettings)
+                Role.TASK -> TaskCard(m, phoneReady, onStart, onCancel, onSettings, onSaveRoutine)
             }
         }
     }
@@ -146,7 +151,7 @@ private fun Reply(text: String, dim: Boolean = false) {
 }
 
 @Composable
-private fun TaskCard(m: Message, phoneReady: Boolean, onStart: (Message) -> Unit, onCancel: (Message) -> Unit, onSettings: () -> Unit) {
+private fun TaskCard(m: Message, phoneReady: Boolean, onStart: (Message) -> Unit, onCancel: (Message) -> Unit, onSettings: () -> Unit, onSaveRoutine: (List<SavedStep>) -> Unit) {
     val c = LocalAppColors.current
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surf1).border(1.dp, c.border2, RoundedCornerShape(16.dp)).padding(14.dp),
@@ -167,6 +172,10 @@ private fun TaskCard(m: Message, phoneReady: Boolean, onStart: (Message) -> Unit
         Text(m.text, color = c.txt0, fontSize = 15.sp, lineHeight = 22.sp)
         m.steps.forEach { Text("•  $it", color = c.txt1, fontSize = 13.sp) }
         if (m.result.isNotEmpty()) SelectionContainer { Text(m.result, color = c.txt0, fontSize = 14.sp, lineHeight = 20.sp) }
+        if (m.recording.isNotEmpty()) Text(
+            "Save as routine", color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onSaveRoutine(m.recording) }.padding(vertical = 6.dp),
+        )
         if (m.task == TaskState.PROPOSED) {
             if (!phoneReady) Text("Tapprentice needs screen access for this. You can turn it on in Settings.", color = c.txt1, fontSize = 13.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -190,7 +199,7 @@ private fun Composer(replying: Boolean, enabled: Boolean, onSend: (String) -> Bo
         Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
             if (text.isEmpty()) Text("Message", color = c.txt2, fontSize = 15.sp)
             BasicTextField(
-                text, { text = it }, enabled = enabled, maxLines = 6, modifier = Modifier.fillMaxWidth(),
+                text, { text = it }, enabled = enabled, maxLines = 6, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message" },
                 textStyle = TextStyle(color = c.txt0, fontSize = 15.sp, lineHeight = 21.sp), cursorBrush = SolidColor(c.accent),
             )
         }
@@ -218,11 +227,12 @@ private fun Notice(text: String, action: String, onAction: () -> Unit) {
 }
 
 @Composable
-private fun Chats(chats: List<Chat>, open: Long?, onOpen: (Long?) -> Unit, onDelete: (Long) -> Unit) {
+private fun Chats(chats: List<Chat>, open: Long?, onOpen: (Long?) -> Unit, onDelete: (Long) -> Unit, onRoutines: () -> Unit) {
     val c = LocalAppColors.current
     var deleting by remember { mutableStateOf<Chat?>(null) }
     ModalDrawerSheet(Modifier.fillMaxHeight().widthIn(max = 320.dp), drawerContainerColor = c.surf1) {
         Pill("New chat", c.accent, c.accentDim, Modifier.fillMaxWidth().padding(12.dp)) { onOpen(null) }
+        Pill("Routines", c.txt0, c.surf3, Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), onRoutines)
         LazyColumn(Modifier.weight(1f)) {
             items(chats, key = { it.id }) { chat ->
                 Row(

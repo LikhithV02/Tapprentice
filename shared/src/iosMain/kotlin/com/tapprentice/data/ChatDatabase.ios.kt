@@ -7,7 +7,7 @@ import platform.Foundation.NSFileManager
 import platform.Foundation.NSUserDomainMask
 
 @OptIn(ExperimentalForeignApi::class)
-fun chatStore(): RoomChatStore {
+fun openStorage(): Storage {
     val folder = NSFileManager.defaultManager.URLForDirectory(NSDocumentDirectory, NSUserDomainMask, null, true, null)
-    return RoomChatStore(Room.databaseBuilder<ChatDatabase>("${requireNotNull(folder?.path)}/chats.db"))
+    return Storage(Room.databaseBuilder<ChatDatabase>("${requireNotNull(folder?.path)}/chats.db"))
 }

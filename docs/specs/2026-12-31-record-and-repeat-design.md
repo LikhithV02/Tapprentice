@@ -1,6 +1,6 @@
 # Stage 2, record and repeat: design
 
-Date: 31 December 2026. Status: awaiting review. Builds on the [foundation](2026-12-31-foundation-design.md).
+Date: 31 December 2026. Status: approved, updated on 1 January 2027 after the tap test. Recording, review and saving are built. Running is next. Builds on the [foundation](2026-12-31-foundation-design.md).
 
 ## What it does
 
@@ -10,24 +10,29 @@ a little different. A saved task is called a **routine**.
 Example: you record sending "Your invoice is ready" to Rahul in WhatsApp, and mark the name and the message as parts that
 change. Later you say "send Asha the invoice message, say it's ready on Friday" and press Start.
 
-## First, a test
+## What the tap test showed
 
-Recording depends on apps telling accessibility services what the user tapped. Android does not promise that every app
-does, and apps built with Flutter or Compose may not. Before building anything else, a throwaway debug build counts how
-many taps, long presses and text changes are reported, on a real phone, in at least: Android Settings, WhatsApp, Gmail,
-Chrome, Google Calendar, a Compose app and a Flutter app. The phone's owner does the tapping. Only counts and control
-types are written down, never text.
+Apps can't be relied on to say what the user tapped. Android Settings reported every tap, but an app built with Compose
+reported none of 5. So the recorder catches touches itself: a clear layer over the screen takes each touch, looks up
+the control under it, and passes the same touch on to the app.
 
-| Result | What we do |
+On a Motorola Edge 40 Neo, in everyday use of WhatsApp, Gmail, Brave, Calendar, Settings, LocalSend (Flutter) and
+Tapprentice (Compose):
+
+| | |
 |---|---|
-| Nearly all taps are reported | Build as below |
-| Some apps report few | Build as below. The "What did you tap?" question covers those apps |
-| Most apps report few | Stop and rethink. Saving routines from finished chat tasks still works, because the agent knows its own steps |
+| Taps that reached the app | 103 of 103 |
+| Taps whose control was found | 90. Most of the rest were on things that are not controls, or under another window |
+| Added delay | 62 ms typical, 94 ms for the slowest tenth |
+| Scrolls cut short | 17 of 86. A scroll is repeated after the finger lifts, and the next touch interrupts it |
+
+So scrolls are repeated faster than they were made, and the lookup goes by app window, not by whatever is on top. The
+keyboard is never covered. Android's own back and home swipes still work.
 
 ## Recording
 
 1. **Record a task** is in the chat menu. It explains in two lines what is recorded, then leaves the app.
-2. The floating panel shows a red dot, the number of steps, **Pause** and **Finish**. The agent does nothing meanwhile.
+2. The floating panel shows a red dot, the number of steps, **Pause** and **Finish**. The agent does nothing meanwhile. Recording also ends by itself after 10 minutes.
 3. Each thing you do becomes a `SavedStep`: the action and what the control is, never where it was.
 
 | You do | What is kept |
@@ -37,13 +42,15 @@ types are written down, never text.
 | Type | Only the final text of the field, once you move on |
 | Flip a switch | The state you left it in, so a repeat sets it on or off and never just toggles it |
 | Scroll | Nothing. A repeat scrolls by itself until it finds the next control |
+| Swipe sideways | The direction, if it changed the screen |
 | Press Back or Home | That step |
 
-The label has to be read before the tap changes the screen, so the latest screen is kept in memory while recording and
-replaced each time it changes. It is never stored.
+The screen is read before each touch is passed on, so the control is still there. It is kept in memory only, and replaced
+by the next one.
 
-**When a tap is not reported.** If the screen changes and no action explains it, the panel asks "What did you tap?" and
-lists the controls that were there. You choose one, or say it was not a step.
+**When a tap hits nothing known**, and the screen changes, the step is marked as unclear. Review asks "What did you tap
+here?" and lists the controls that were there. You choose one or remove the step. Recording itself is never interrupted.
+Some switches in Android's Settings are hidden from apps like this one. They end up here, and a repeat can't press them.
 
 **Never recorded:** passwords, PINs and codes. Payment, banking and trading apps, and payment pages, pause the recording
 until you leave them, and the panel says so. Calls pause it too.
@@ -94,12 +101,12 @@ If Gemini found a different way, the result offers **Remember this way**. A rout
 | Part | Role |
 |---|---|
 | `shared/agent/StepRunner` | Taken out of `AgentLoop`: check the rules, find the control again, act, verify. Used by the agent and by routines, so there is one path to the screen |
-| `shared/routine/Recorder` | Turns events and screens into steps. Plain Kotlin, fed by a small `UserEvent` type |
+| `shared/routine/Recorder` | Turns touches and screens into steps. Plain Kotlin |
 | `shared/routine/Routine` | Name, steps, and the parts that change |
 | `shared/routine/StepMatcher` | Finds the control for a step on a screen |
 | `shared/routine/RoutineRunner` | Runs the steps, and hands one to `AgentLoop` when needed |
 | `shared/routine/ui` | Routines list, review, values |
-| `androidApp/control` | Passes Android's events to the recorder, and shows the recording panel |
+| `androidApp/control/TouchLayer` | Catches touches and passes them on, and shows the recording panel |
 
 `SavedStep` gains the state a switch was left in. The database goes to version 2 with a `routines` table, and existing
 chats are kept.
@@ -123,7 +130,7 @@ gestures, and sharing routines.
 
 ## Tests
 
-- **Recorder**: event sequences to steps, including unreported taps, corrected typing, secrets and payment pages.
+- **Recorder**: event sequences to steps, including unclear taps, corrected typing, secrets and payment pages.
 - **Matcher**: same screen, changed layout, changed id, changed label, a longer list, two people with the same name.
 - **Runner**: no model call when all is found, one step handed to Gemini and back, Allow before every send, a payment page
   halfway, stopping.
