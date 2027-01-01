@@ -1,6 +1,7 @@
 package com.tapprentice.chat
 
 import com.tapprentice.agent.SavedStep
+import com.tapprentice.routine.Routine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -35,7 +36,11 @@ data class Message(
     val steps: List<String> = emptyList(),
     /** How a finished task was done, for repeating it. */
     val recording: List<SavedStep> = emptyList(),
+    /** Set when the task is one of the user's routines. */
+    val routine: RoutineCall? = null,
 )
+
+data class RoutineCall(val routineId: Long, val values: Map<String, String>)
 
 interface ChatStore {
     fun chats(): Flow<List<Chat>>
@@ -49,7 +54,11 @@ interface ChatStore {
     suspend fun interruptRunning()
 }
 
-class TaskReport(val state: TaskState, val message: String, val steps: List<String>, val recording: List<SavedStep> = emptyList())
+class TaskReport(
+    val state: TaskState, val message: String, val steps: List<String>, val recording: List<SavedStep> = emptyList(),
+    /** The routine with a better way, when a step had to be worked out. */
+    val improved: Routine? = null,
+)
 
 /** Carries out tasks on the phone. */
 interface PhoneAgent {
@@ -57,4 +66,5 @@ interface PhoneAgent {
     val ready: StateFlow<Boolean>
     /** Returns why the task can't start, or null when it has. Then [onEnd] is called exactly once, on the main thread. */
     fun run(goal: String, onEnd: (TaskReport) -> Unit): String?
+    fun run(routine: Routine, values: Map<String, String>, onEnd: (TaskReport) -> Unit): String?
 }

@@ -3,10 +3,13 @@ package com.tapprentice.routine
 import com.tapprentice.agent.SavedStep
 import com.tapprentice.agent.nowMillis
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.Flow
+import com.tapprentice.chat.PhoneAgent
+import com.tapprentice.chat.TaskReport
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -20,10 +23,41 @@ data class Draft(
     val canSave: Boolean get() = items.isNotEmpty() && items.none { it.unclear }
 }
 
-class RoutineController(private val scope: CoroutineScope, private val store: RoutineStore, private val now: () -> Long = ::nowMillis) {
+class RoutineController(private val scope: CoroutineScope, private val store: RoutineStore, private val phone: PhoneAgent? = null, private val now: () -> Long = ::nowMillis) {
     private val _draft = MutableStateFlow<Draft?>(null)
     val draft: StateFlow<Draft?> = _draft.asStateFlow()
-    val routines: Flow<List<Routine>> = store.routines()
+    val routines: StateFlow<List<Routine>> = store.routines().stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** How the latest run of each routine went, by id. Null while it runs. */
+    private val _runs = MutableStateFlow<Map<Long, TaskReport?>>(emptyMap())
+    val runs: StateFlow<Map<Long, TaskReport?>> = _runs.asStateFlow()
+    private val _better = MutableStateFlow<Map<Long, Routine>>(emptyMap())
+    val better: StateFlow<Map<Long, Routine>> = _better.asStateFlow()
+
+    /** Returns why it can't start, or null when it has. */
+    fun run(routine: Routine, values: Map<String, String>): String? {
+        if (routine.parts.any { values[it.name].isNullOrBlank() }) return "Fill in every value first."
+        // Marked first, because a run can be over before this returns.
+        val before = _runs.value
+        _runs.update { it + (routine.id to null) }
+        val problem = (phone ?: return "This phone can't run routines.").run(routine, values.mapValues { it.value.trim() }) { report ->
+            _runs.update { it + (routine.id to report) }
+            report.improved?.let(::suggest)
+        }
+        if (problem != null) _runs.value = before
+        return problem
+    }
+
+    fun suggest(routine: Routine) = _better.update { it + (routine.id to routine) }
+
+    /** Only ever called because the user chose to. */
+    fun rememberBetter(id: Long) {
+        val routine = _better.value[id] ?: return
+        _better.update { it - id }
+        scope.launch { store.save(routine.copy(updatedAt = now())) }
+    }
+
+    fun keepAsItWas(id: Long) = _better.update { it - id }
 
     fun review(draft: Draft) { _draft.value = draft }
     fun review(steps: List<SavedStep>) = review(Draft(steps.map { RecordedItem(it) }))

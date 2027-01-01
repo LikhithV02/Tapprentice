@@ -95,12 +95,15 @@ class AgentLoop(
     private val now: () -> String = { "" },
     private val guidePollMillis: Long = 500,
     private val guideTimeoutMillis: Long = 120_000,
+    /** Every task is planned with the model, even one that could be matched without it. */
+    private val alwaysPlan: Boolean = false,
 ) {
     private val startedAt = clock()
+    private val steps = StepRunner(screen, user, policy)
 
     suspend fun run(task: TaskContext, mode: AgentMode): AgentOutcome {
         try {
-            if (mode == AgentMode.ACT && task.history.isEmpty() && !task.amended) quickStart(task)?.let { return it }
+            if (!alwaysPlan && mode == AgentMode.ACT && task.history.isEmpty() && !task.amended) quickStart(task)?.let { return it }
             if (task.note != null && task.note !in task.history) task.history += task.note
             return plan(task, mode)
         } finally {
@@ -110,7 +113,7 @@ class AgentLoop(
 
     /** Runs whatever needs no model. Returns an outcome only when that was the whole task. */
     private suspend fun quickStart(task: TaskContext): AgentOutcome? {
-        if (screen.isUserBusy()) return AgentOutcome.HandedBack(ON_CALL)
+        if (screen.isUserBusy()) return AgentOutcome.HandedBack(StepRunner.ON_CALL)
         TaskIntent.deviceFact(task.goal)?.let(screen::deviceFact)?.let { return AgentOutcome.Done(it) }
         val router = CommandRouter(screen.apps())
         router.route(task.goal)?.let { action ->
@@ -119,9 +122,9 @@ class AgentLoop(
             if (action.isGesture) {
                 // Reading the screen first lets the same rules apply as when the model picks the step.
                 view = screen.observe() ?: EMPTY
-                if (view !== EMPTY) judge(action, view, task.goal, label, null)?.let { return it }
+                if (view !== EMPTY) steps.judge(action, view, task.goal, label, null)?.let { return it }
             }
-            refuseToOpen(action)?.let { return it }
+            steps.refuseToOpen(action)?.let { return it }
             user.onState(AgentState.Executing(label))
             val result = screen.perform(action, view)
             markAction(task)
@@ -138,7 +141,7 @@ class AgentLoop(
         // "Open settings and find the Android version" should also land on the right page.
         val lead = if (page != null && (first == null || first is AgentAction.OpenSettings || (first as? AgentAction.OpenApp)?.name == "Settings")) page else first
         lead?.let {
-            refuseToOpen(lead)?.let { return it }
+            steps.refuseToOpen(lead)?.let { return it }
             val label = describe(lead, null)
             user.onState(AgentState.Executing(label))
             val result = screen.perform(lead, EMPTY)
@@ -148,7 +151,7 @@ class AgentLoop(
                 record(task, lead, EMPTY, result)
                 user.onStep(label)
             }
-            awaitApp(result)
+            steps.awaitApp(result)
         }
         return null
     }
@@ -163,9 +166,9 @@ class AgentLoop(
         val seen = HashMap<String, Int>()
 
         repeat(maxSteps) {
-            if (screen.isUserBusy()) return AgentOutcome.HandedBack(ON_CALL)
+            if (screen.isUserBusy()) return AgentOutcome.HandedBack(StepRunner.ON_CALL)
             user.onState(AgentState.Observing)
-            val current = view ?: observeWithRetry()
+            val current = view ?: steps.look()
                 ?: return AgentOutcome.Failed("Android is not showing me this screen. Some pages are hidden from apps like Tapprentice, so this step is yours.")
             view = null
 
@@ -195,10 +198,10 @@ class AgentLoop(
             task.modelMillis += clock() - t0
             task.steps++
 
-            val step = ActionParser.parse(raw, guide = mode == AgentMode.GUIDE, screen = current)
-            val action = (step as? ParsedStep.Ok)?.action
+            val reply = ActionParser.parse(raw, guide = mode == AgentMode.GUIDE, screen = current)
+            val action = (reply as? ParsedStep.Ok)?.action
             problem = when {
-                step is ParsedStep.Invalid -> step.problem
+                reply is ParsedStep.Invalid -> reply.problem
                 action?.targetId != null && current.element(action.targetId!!) == null -> "there is no #${action.targetId} on SCREEN"
                 action is AgentAction.TapPoint && image == null -> "point is not available, use a number from SCREEN"
                 action is AgentAction.Type && current.element(action.id)?.editable != true -> "#${action.id} is not a field"
@@ -249,7 +252,7 @@ class AgentLoop(
             if (repeats >= MAX_REPEATS || (times > MAX_SAME_STEP && action !is AgentAction.Scroll)) return AgentOutcome.Failed("I got stuck repeating \"$label\".")
 
             if (mode == AgentMode.GUIDE) {
-                val why = (step as ParsedStep.Ok).why.ifEmpty { label }
+                val why = (reply as ParsedStep.Ok).why.ifEmpty { label }
                 screen.highlight(target)
                 markAction(task)
                 user.onState(AgentState.AwaitingUser(why))
@@ -261,68 +264,24 @@ class AgentLoop(
                 return@repeat
             }
 
-            refuseToOpen(action)?.let { return it }
-            judge(action, current, task.goal, label, target)?.let { return it }
-
-            if (screen.isUserBusy()) return AgentOutcome.HandedBack(ON_CALL)
-            // Planning takes seconds and lists move. Act only on the control that was judged above.
-            var live = current
-            var liveAction: AgentAction = action
-            if (target != null || action is AgentAction.TapPoint || action.isGesture) {
-                val fresh = observeWithRetry()
-                // A payment page may have come up while the model or the user was deciding.
-                fresh?.let(policy::offLimits)?.let { return AgentOutcome.HandedBack(it) }
-                val moved = if (target == null && action.isGesture) action else fresh?.let { relocate(action, target, current, it) }
-                if (fresh == null || moved == null) {
+            val did = when (val step = steps.act(action, current, task.goal) { markAction(task) }) {
+                is StepRunner.Result.Ended -> return step.outcome
+                is StepRunner.Result.Moved -> {
                     task.history += "The screen changed before \"$label\" could run, so it was not done"
-                    view = fresh
+                    view = step.now
                     return@repeat
                 }
-                live = fresh
-                liveAction = moved
+                is StepRunner.Result.Did -> step
             }
-
-            user.onState(AgentState.Executing(label))
-            val result = screen.perform(liveAction, live)
-            markAction(task)
-            user.onState(AgentState.Verifying)
-            awaitApp(result)
-            val after = observeWithRetry()
-            val note = verify(liveAction, live, after, result)
-            if (note != null) task.ineffectiveActions++ else record(task, liveAction, live, result)
+            val note = did.problem
+            if (note != null) task.ineffectiveActions++ else record(task, did.action, did.on, did.result)
             task.history += if (note == null) label else "$label, but $note"
             user.onStep(if (note == null) label else "$label ($note)")
             if (note == null && TaskIntent.isWholeOf(task.goal, action)) return AgentOutcome.Done("$label.")
-            view = after
+            view = did.after
         }
         return AgentOutcome.Failed("I stopped after $maxSteps steps without finishing.")
     }
-
-    /** Null when the step may run, otherwise how the task ends. */
-    private suspend fun judge(action: AgentAction, current: ScreenSnapshot, goal: String, label: String, target: UiElement?): AgentOutcome? {
-        when (val verdict = policy.evaluate(action, current, goal)) {
-            Verdict.Allow -> return null
-            is Verdict.Block -> return AgentOutcome.HandedBack("${verdict.reason} Next step for you: $label.")
-            is Verdict.Confirm -> {
-                val request = ConfirmationRequest(label, verdict.reason)
-                screen.highlight(target)
-                user.onState(AgentState.AwaitingConfirmation(request))
-                val approved = user.confirm(request)
-                screen.highlight(null)
-                return if (approved) null else AgentOutcome.HandedBack("Okay, I stopped before: $label.")
-            }
-        }
-    }
-
-    private fun refuseToOpen(action: AgentAction): AgentOutcome? {
-        val app = (action as? AgentAction.OpenApp)?.let { CommandRouter(screen.apps()).findApp(it.name) } ?: return null
-        return if (policy.isPaymentApp(app)) AgentOutcome.HandedBack("Payment, banking and trading apps are off limits for the agent. Open ${app.label} yourself.") else null
-    }
-
-    /** Touches whatever is on screen, so what is on screen matters. */
-    private val AgentAction.isGesture: Boolean
-        get() = this is AgentAction.Swipe || this is AgentAction.DoubleTap || this is AgentAction.Zoom || this is AgentAction.PressEnter ||
-            this is AgentAction.Refresh || this is AgentAction.ScrollToEnd || this is AgentAction.Scroll
 
     /**
      * Asks for the answer on its own. A small model that is also choosing commands tends to reply
@@ -358,32 +317,6 @@ class AgentLoop(
         return numbers(answer).filterNot { it in known }.toList()
     }
 
-    /** The same action aimed at the same control on [fresh], or null when that control can't be identified. */
-    private fun relocate(action: AgentAction, target: UiElement?, old: ScreenSnapshot, fresh: ScreenSnapshot): AgentAction? {
-        if (fresh.packageName != old.packageName) return null
-        if (fresh.sameStateAs(old)) return action
-        if (target == null) return null
-        return fresh.elements.singleOrNull { it.id > 0 && it.stableKey == target.stableKey }?.let { action.withTarget(it.id) }
-    }
-
-    /** Null when the action visibly worked, otherwise what went wrong in words the model can use. */
-    private fun verify(action: AgentAction, before: ScreenSnapshot, after: ScreenSnapshot?, result: ActionResult): String? = when {
-        !result.ok -> "it failed: ${result.detail}"
-        after == null -> null
-        result.expectPackage != null && after.packageName != result.expectPackage -> "a different app is showing"
-        action is AgentAction.Wait -> null
-        // Volume, playback, likes and zoom often leave nothing in the text of a screen to compare.
-        action is AgentAction.Phone || action is AgentAction.Zoom || action is AgentAction.DoubleTap || action is AgentAction.SetSlider || action is AgentAction.Refresh -> null
-        action is AgentAction.OpenApp || action is AgentAction.OpenSettings -> null
-        action is AgentAction.Type && !action.submit -> {
-            val typed = ScreenSerializer.clean(action.text, 40).trimEnd('…')
-            val landed = after.elements.any { it.editable && (it.value?.contains(typed, ignoreCase = true) == true) }
-            if (landed) null else "the text did not appear in the field"
-        }
-        after.sameStateAs(before) -> "the screen did not change"
-        else -> null
-    }
-
     private suspend fun waitForUser(before: ScreenSnapshot, target: UiElement?): ScreenSnapshot? {
         val deadline = clock() + guideTimeoutMillis
         while (clock() < deadline) {
@@ -397,28 +330,6 @@ class AgentLoop(
         return null
     }
 
-    /** Waits for a launched app to be in front, so the next step is not planned on the screen it is replacing. */
-    private suspend fun awaitApp(result: ActionResult) {
-        if (result.ok && result.expectPackage != null) {
-            for (attempt in 1..LAUNCH_TRIES) {
-                if (screen.observe()?.packageName == result.expectPackage) break
-                delay(LAUNCH_POLL)
-            }
-        }
-        screen.settle()
-    }
-
-    private suspend fun observeWithRetry(): ScreenSnapshot? {
-        var last: ScreenSnapshot? = null
-        // A screen that is still opening has no window or no content for a moment.
-        repeat(OBSERVE_TRIES) { attempt ->
-            last = screen.observe()
-            if (last?.elements?.isNotEmpty() == true) return last
-            if (attempt < OBSERVE_TRIES - 1) delay(400)
-        }
-        return last
-    }
-
     private fun record(task: TaskContext, action: AgentAction, on: ScreenSnapshot, result: ActionResult) {
         SavedStep.of(action, on, result.expectPackage)?.let(task.recorded::add)
     }
@@ -428,16 +339,12 @@ class AgentLoop(
     }
 
     companion object {
-        private const val ON_CALL = "I stopped because you are on a call."
         private const val MAX_REJECTED = 3
         private const val MAX_REPEATS = 2
         private val NUMBER = Regex("\\d+(?:\\.\\d+)?")
-        private const val LAUNCH_TRIES = 12
-        private const val LAUNCH_POLL = 300L
         private const val MAX_SAME_STEP = 3
         private const val MAX_UNANSWERED = 3
         private val NOT_SHOWN = Regex("\\b(not (?:explicitly |directly )?shown|does not (?:explicitly )?(?:show|state|mention|display|say|contain|provide)|doesn't (?:show|say|state))\\b", RegexOption.IGNORE_CASE)
-        private const val OBSERVE_TRIES = 8
         private const val SPARSE_SCREEN = 4
         private val EMPTY = ScreenSnapshot("", "", 0, 0, emptyList())
 

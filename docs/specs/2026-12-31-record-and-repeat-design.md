@@ -1,6 +1,6 @@
 # Stage 2, record and repeat: design
 
-Date: 31 December 2026. Status: approved, updated on 1 January 2027 after the tap test. Recording, review and saving are built. Running is next. Builds on the [foundation](2026-12-31-foundation-design.md).
+Date: 31 December 2026. Status: approved, updated on 1 January 2027 after the tap test. Built. The checks on a phone are still to do. Builds on the [foundation](2026-12-31-foundation-design.md).
 
 ## What it does
 
@@ -79,7 +79,8 @@ For each step:
 
 1. **Find the control** on the current screen by id, role and label, with your values filled in. In a list row, such as a
    chat with its last message, only the name has to match. Two equal matches count as not found.
-2. **Not there?** Wait for the screen to settle, then scroll to look for it.
+2. **Not there?** Wait for the screen to settle, then scroll to look for it. If the app was just opened and is somewhere deeper,
+   go back up to three times. Two equal matches are never searched past.
 3. **Still not there?** Gemini takes over for that one step. It gets the routine's name, the step in words and the screen,
    and at most 6 moves. Then the recorded steps carry on.
 4. **Do it and check it worked**, with the same rules as any other task.

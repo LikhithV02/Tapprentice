@@ -29,6 +29,8 @@ import com.tapprentice.chat.TaskReport
 import com.tapprentice.chat.TaskState
 import com.tapprentice.app
 import com.tapprentice.geminiHttp
+import com.tapprentice.routine.Routine
+import com.tapprentice.routine.RoutineRunner
 import com.tapprentice.settings.AgentSettings
 import com.tapprentice.voice.MicrophoneSpeech
 import com.tapprentice.voice.RecordedSpeech
@@ -133,33 +135,40 @@ class ScreenAgentSession(
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     /** Call while Tapprentice is on screen: Android only grants background microphone use to services started then. */
-    fun startSession(mode: AgentMode): Boolean {
+    fun startSession(mode: AgentMode, needsGemini: Boolean = true): Boolean {
         val service = ScreenAgentService.connected.value?.takeIf { it.isAlive } ?: return false
         if (context.app.recording.isActive) return false
         _ui.value = SessionUi(active = true, mode = mode)
         ScreenAgentForegroundService.start(context, microphone = canListen())
         service.showOverlay()
         scope.launch(Dispatchers.Default) { service.apps() } // reads the app names before the first command needs them
-        connect()
+        connect(quiet = !needsGemini)
         return true
     }
 
-    override fun run(goal: String, onEnd: (TaskReport) -> Unit): String? {
+    /** A routine follows its steps, so what is said meanwhile can stop it or answer it, but not change it. */
+    private var inRoutine = false
+
+    override fun run(goal: String, onEnd: (TaskReport) -> Unit): String? = begin(TaskContext(goal), onEnd, needsGemini = true) { start(it) }
+
+    override fun run(routine: Routine, values: Map<String, String>, onEnd: (TaskReport) -> Unit): String? =
+        begin(TaskContext("Run ${routine.name}"), onEnd, needsGemini = false) { start(it, routine, values) }
+
+    private fun begin(task: TaskContext, onEnd: (TaskReport) -> Unit, needsGemini: Boolean, go: (TaskContext) -> Unit): String? {
         if (isTaskRunning) return "Another task is still running. Stop it first."
         if (context.app.recording.isActive) return "Finish the recording first."
         if (!_ui.value.active) {
-            if (!startSession(AgentMode.ACT)) return "Turn on screen access for Tapprentice first."
+            if (!startSession(AgentMode.ACT, needsGemini)) return "Turn on screen access for Tapprentice first."
             openedByChat = true
         }
         _ui.update { it.copy(mode = AgentMode.ACT) }
-        val task = TaskContext(goal)
         forChat = ChatTask(task, onEnd)
         switchJob = scope.launch {
             // The agent never works on its own screen, so let the app leave first.
             withTimeoutOrNull(LEAVING_MILLIS) {
                 while (ScreenAgentService.connected.value?.observe()?.packageName.let { it == null || it == context.packageName }) delay(100)
             }
-            start(task)
+            go(task)
         }
         return null
     }
@@ -169,12 +178,12 @@ class ScreenAgentSession(
         if (openedByChat && !isTaskRunning) endSession()
     }
 
-    private fun tellChat(state: TaskState, message: String, only: TaskContext? = forChat?.task) {
+    private fun tellChat(state: TaskState, message: String, only: TaskContext? = forChat?.task, improved: Routine? = null) {
         val waiting = forChat?.takeIf { it.task === only } ?: return
         forChat = null
         // Half a task is not worth repeating.
         val recording = if (state == TaskState.DONE) waiting.task.recorded.toList() else emptyList()
-        waiting.onEnd(TaskReport(state, message, _ui.value.steps, recording))
+        waiting.onEnd(TaskReport(state, message, _ui.value.steps, recording, improved))
     }
 
     fun endSession() {
@@ -212,6 +221,7 @@ class ScreenAgentSession(
             pendingConfirmation?.isActive == true && CommandRouter.isNo(text) -> answerConfirmation(false)
             // Anything near the phone can say "yes", so approval is by touch only.
             pendingConfirmation?.isActive == true && text.lowercase() in SPOKEN_YES -> notice("Tap Allow to approve this step.")
+            inRoutine -> notice("A routine is running. Stop it first to do something else.")
             // "Go back" or "pause" means now, not as a change to what is being worked on.
             isTaskRunning && isDirect(text) -> replaceWith(TaskContext(text))
             !isDirect(text) && earlier() != null -> followUp(text)
@@ -299,7 +309,7 @@ class ScreenAgentSession(
         }
     }
 
-    private fun start(task: TaskContext) {
+    private fun start(task: TaskContext, routine: Routine? = null, values: Map<String, String> = emptyMap()) {
         val service = ScreenAgentService.connected.value?.takeIf { it.isAlive }
         if (service == null) {
             val why = "Android disconnected screen access. Turn Tapprentice off and on in Accessibility settings."
@@ -308,7 +318,8 @@ class ScreenAgentSession(
         }
         current = task
         val request = LastRequest(task.goal, System.currentTimeMillis())
-        last = request
+        // "Not Asha, Usha" can't be put into a routine afterwards, so it is not taken for a correction.
+        last = request.takeIf { routine == null }
         remember("User: ${task.goal}")
         val mode = _ui.value.mode
         _ui.update { it.copy(task = task.goal, state = AgentState.Observing, steps = if (task.history.isEmpty()) emptyList() else it.steps) }
@@ -319,17 +330,26 @@ class ScreenAgentSession(
             val startedAt = System.currentTimeMillis()
             var outcome: AgentOutcome? = null
             var error: String? = null
+            inRoutine = routine != null
             try {
-                warmUpJob?.join()
+                // A routine seldom needs Gemini, so it does not wait for the connection.
+                if (routine == null) warmUpJob?.join()
                 geminiBrain.startTask()
-                val loop = AgentLoop(
-                    screen = service,
-                    brain = geminiBrain,
-                    user = user,
-                    policy = policy,
-                    now = { LocalDateTime.now().format(CLOCK) },
-                )
-                outcome = loop.run(task, mode)
+                var improved: Routine? = null
+                if (routine != null) {
+                    val done = RoutineRunner(service, geminiBrain, user, policy, now = { LocalDateTime.now().format(CLOCK) }).run(routine, values)
+                    outcome = done.outcome
+                    improved = done.improved
+                } else {
+                    val loop = AgentLoop(
+                        screen = service,
+                        brain = geminiBrain,
+                        user = user,
+                        policy = policy,
+                        now = { LocalDateTime.now().format(CLOCK) },
+                    )
+                    outcome = loop.run(task, mode)
+                }
                 remember("Result: ${outcome.message}")
                 request.result = outcome.message.take(MAX_REMEMBERED_CHARS)
                 setState(if (outcome is AgentOutcome.Failed) AgentState.Failed(outcome.message) else AgentState.Completed(outcome.message))
@@ -338,7 +358,7 @@ class ScreenAgentSession(
                     is AgentOutcome.Failed -> TaskState.FAILED
                     is AgentOutcome.HandedBack -> TaskState.HANDED_BACK
                 }
-                tellChat(state, outcome.message, task)
+                tellChat(state, outcome.message, task, improved)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -347,6 +367,7 @@ class ScreenAgentSession(
                 setState(AgentState.Failed(error))
                 tellChat(TaskState.FAILED, error, task)
             } finally {
+                inRoutine = false
                 pendingAnswer = null
                 pendingConfirmation = null
                 runLog.record(task, mode, outcome, error, System.currentTimeMillis() - startedAt, geminiBrain.stats)
@@ -356,7 +377,7 @@ class ScreenAgentSession(
     }
 
     /** Opens the connection now, so the first step does not wait for it and a bad key shows at once. */
-    private fun connect() {
+    private fun connect(quiet: Boolean) {
         warmUpJob?.cancel()
         warmUpJob = scope.launch(Dispatchers.Default) {
             val startedAt = System.currentTimeMillis()
@@ -367,7 +388,7 @@ class ScreenAgentSession(
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Could not prepare Gemini", e)
-                notice(e.message)
+                if (!quiet) notice(e.message)
             }
         }
     }
@@ -491,6 +512,7 @@ class ScreenAgentSession(
         when {
             said.text.isEmpty() -> Unit
             answering || CommandRouter.isStop(said.text) -> submit(said.text)
+            inRoutine -> Unit
             said.choices.isNotEmpty() && !isTaskRunning -> _ui.update { it.copy(choices = said.choices, heard = said.text, notice = null) }
             // "It's actually Sharan" does not sound like a command, but it is one after a request.
             relation is FollowUp.Correction -> {

@@ -95,7 +95,7 @@ class MainActivity : ComponentActivity() {
                     page == Page.ROUTINES -> RoutinesScreen(
                         app.routines, phoneReady, problem,
                         onRecord = { problem = app.recording.start(); if (problem == null) moveTaskToBack(true) },
-                        onSettings = { page = Page.SETTINGS }, onBack = { page = Page.CHAT },
+                        onSettings = { page = Page.SETTINGS }, onBack = { page = Page.CHAT }, onStarted = { moveTaskToBack(true) },
                     )
                     else -> ChatScreen(
                         app.chat, hasKey = settings.key != null, onSettings = { page = Page.SETTINGS }, onTaskStarted = { moveTaskToBack(true) },

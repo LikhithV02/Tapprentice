@@ -6,6 +6,9 @@ import com.tapprentice.gemini.ChatJson
 import com.tapprentice.gemini.ChatModel
 import com.tapprentice.gemini.GeminiChat
 import com.tapprentice.gemini.GeminiException
+import com.tapprentice.gemini.RoutineTool
+import com.tapprentice.routine.Part
+import com.tapprentice.routine.Routine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -146,20 +149,28 @@ class ChatTest {
         override val ready = MutableStateFlow(true)
         val goals = mutableListOf<String>()
         var end: (TaskReport) -> Unit = {}
+        val routines = mutableListOf<Pair<String, Map<String, String>>>()
+        override fun run(routine: Routine, values: Map<String, String>, onEnd: (TaskReport) -> Unit): String? { routines += routine.name to values; end = onEnd; return problem }
         override fun run(goal: String, onEnd: (TaskReport) -> Unit): String? { if (problem == null) { goals += goal; end = onEnd }; return problem }
     }
 
     private class Script(vararg replies: Flow<ChatEvent>) : ChatModel {
         private val queue = ArrayDeque(replies.toList())
         val histories = mutableListOf<List<JsonObject>>()
-        override fun reply(system: String, history: List<JsonObject>): Flow<ChatEvent> { histories += history; return queue.removeFirst() }
+        override fun reply(system: String, history: List<JsonObject>, routines: List<RoutineTool>): Flow<ChatEvent> { histories += history; return queue.removeFirst() }
     }
 
     private fun says(text: String) = flow { emit(ChatEvent.Text(text)); emit(ChatEvent.Finished(listOf(ChatJson.model(text)))) }
     private fun proposes(goal: String) = flow { emit(ChatEvent.Finished(listOf(call("c", goal)))) }
 
     private val store = MemoryStore()
-    private fun controller(model: ChatModel, phone: PhoneAgent = Phone()) = ChatController(CoroutineScope(Job() + Dispatchers.Unconfined), store, model, phone, now = { 0 })
+    private val invoice = Routine(7, "Invoice", emptyList(), listOf(Part("contact", "Rahul Secret"), Part("message", "Old text")))
+    private val improved = mutableListOf<Routine>()
+    private fun routineCall(vararg values: Pair<String, String>) = flow {
+        val list = values.joinToString { (k, v) -> """{"part":"$k","value":"$v"}""" }
+        emit(ChatEvent.Finished(listOf(Json.parseToJsonElement("""{"type":"function_call","id":"r","name":"run_routine","arguments":{"routine":"invoice","values":[$list]}}""").jsonObject)))
+    }
+    private fun controller(model: ChatModel, phone: PhoneAgent = Phone()) = ChatController(CoroutineScope(Job() + Dispatchers.Unconfined), store, model, phone, now = { 0 }, routines = MutableStateFlow(listOf(invoice)), onImproved = { improved += it })
 
     @Test
     fun theFirstMessageStartsAChatAndIsAnswered() {
@@ -189,6 +200,41 @@ class ChatTest {
         assertEquals("open_app", store.all.value.last().recording.single().action)
         c.send("did it work?")
         assertContains(model.histories.last().toString(), "Opened Maps.")
+    }
+
+    @Test
+    fun aRoutineIsProposedWithItsValuesAndRunOnlyAfterStart() {
+        val phone = Phone()
+        val model = Script(routineCall("Contact" to "Asha", "message" to "Ready on Friday"), says("Sent."))
+        val c = controller(model, phone)
+        c.send("send asha the invoice message")
+        val card = store.all.value.last()
+        assertEquals("Run “Invoice”\ncontact: Asha\nmessage: Ready on Friday", card.text)
+        assertTrue(phone.routines.isEmpty())
+        assertTrue(c.startTask(card))
+        assertEquals("Invoice" to mapOf("contact" to "Asha", "message" to "Ready on Friday"), phone.routines.single())
+        phone.end(TaskReport(TaskState.DONE, "Finished.", emptyList(), improved = invoice))
+        assertEquals(listOf(invoice), improved)
+        c.send("did it go?")
+        assertEquals("run_routine", model.histories.last().first { type(it) == "function_result" }["name"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun aRoutineWithAMissingValueIsNotOffered() {
+        val model = Script(routineCall("contact" to "Asha"), says("What should it say?"))
+        val c = controller(model)
+        c.send("send asha the invoice message")
+        assertTrue(store.all.value.none { it.role == Role.TASK })
+        c.send("hm?")
+        assertContains(model.histories.last().toString(), "a value for every part")
+    }
+
+    @Test
+    fun geminiLearnsOnlyTheNamesOfRoutinesAndParts() {
+        val request = ChatJson.request("S", emptyList(), listOf(RoutineTool(invoice.name, invoice.parts.map { it.name }))).toString()
+        assertContains(request, "Invoice: contact, message")
+        assertFalse("Rahul Secret" in request || "Old text" in request)
+        assertFalse("run_routine" in ChatJson.request("S", emptyList()).toString())
     }
 
     @Test

@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tapprentice.chat.TaskReport
+import com.tapprentice.chat.TaskState
 import com.tapprentice.routine.Draft
 import com.tapprentice.routine.RecordedItem
 import com.tapprentice.routine.Routine
@@ -50,9 +53,11 @@ import com.tapprentice.routine.inWords
 import com.tapprentice.ui.theme.LocalAppColors
 
 @Composable
-fun RoutinesScreen(controller: RoutineController, phoneReady: Boolean, problem: String?, onRecord: () -> Unit, onSettings: () -> Unit, onBack: () -> Unit) {
+fun RoutinesScreen(controller: RoutineController, phoneReady: Boolean, problem: String?, onRecord: () -> Unit, onSettings: () -> Unit, onBack: () -> Unit, onStarted: () -> Unit) {
     val c = LocalAppColors.current
-    val routines by controller.routines.collectAsState(emptyList())
+    val routines by controller.routines.collectAsState()
+    val runs by controller.runs.collectAsState()
+    val better by controller.better.collectAsState()
     var open by rememberSaveable { mutableStateOf<Long?>(null) }
     var deleting by remember { mutableStateOf<Routine?>(null) }
     Page("Routines", onBack) {
@@ -73,17 +78,24 @@ fun RoutinesScreen(controller: RoutineController, phoneReady: Boolean, problem: 
                     }
                 }
             }
-            if (routines.isNotEmpty()) item { Text("Saved. Running them comes next.", color = c.txt1, fontSize = 13.sp) }
             items(routines, key = { it.id }) { r ->
-                Card(Modifier.clickable { open = if (open == r.id) null else r.id }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                Card {
+                    Row(Modifier.clickable { open = if (open == r.id) null else r.id }, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(r.name, color = c.txt0, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Text("${r.steps.size} steps" + if (r.parts.isEmpty()) "" else " · changes: ${r.parts.joinToString { it.name }}", color = c.txt1, fontSize = 13.sp)
                         }
                         IconButton({ deleting = r }) { Icon(Icons.Default.Delete, "Delete ${r.name}", tint = c.txt2) }
                     }
-                    if (open == r.id) r.steps.forEachIndexed { i, s -> Text("${i + 1}. ${s.inWords(r.parts)}", color = c.txt0, fontSize = 14.sp, lineHeight = 20.sp) }
+                    if (r.id in runs) Result(runs[r.id])
+                    if (r.id in better) {
+                        Text("Gemini found another way for a step. Use it from now on?", color = c.txt0, fontSize = 14.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                            Link("Remember this way") { controller.rememberBetter(r.id) }
+                            Link("Keep as it was", c.txt1) { controller.keepAsItWas(r.id) }
+                        }
+                    }
+                    if (open == r.id) RunForm(r, controller, phoneReady, onSettings, onStarted)
                 }
             }
         }
@@ -97,6 +109,39 @@ fun RoutinesScreen(controller: RoutineController, phoneReady: Boolean, problem: 
             dismissButton = { TextButton({ deleting = null }) { Text("Keep") } },
         )
     }
+}
+
+@Composable
+private fun Result(report: TaskReport?) {
+    val c = LocalAppColors.current
+    val (word, color) = when (report?.state) {
+        null -> "Running…" to c.accent
+        TaskState.DONE -> "Done" to c.green
+        TaskState.HANDED_BACK -> "Over to you" to c.amber
+        TaskState.STOPPED -> "Stopped" to c.txt1
+        else -> "Couldn't finish" to c.amber
+    }
+    Text(word, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    if (report != null) Text(report.message, color = c.txt0, fontSize = 14.sp, lineHeight = 20.sp)
+}
+
+@Composable
+private fun RunForm(r: Routine, controller: RoutineController, phoneReady: Boolean, onSettings: () -> Unit, onStarted: () -> Unit) {
+    val c = LocalAppColors.current
+    val values = remember(r.id) { mutableStateMapOf<String, String>() }
+    var problem by remember(r.id) { mutableStateOf<String?>(null) }
+    r.steps.forEachIndexed { i, s -> Text("${i + 1}. ${s.inWords(r.parts)}", color = c.txt1, fontSize = 14.sp, lineHeight = 20.sp) }
+    r.parts.forEach { p ->
+        OutlinedTextField(
+            values[p.name].orEmpty(), { values[p.name] = it; problem = null }, Modifier.fillMaxWidth(), maxLines = 5,
+            label = { Text(p.name) }, placeholder = { Text("Recorded: ${p.example.take(60)}", color = c.txt2) },
+        )
+    }
+    problem?.let { Text(it, color = c.amber, fontSize = 13.sp) }
+    if (phoneReady) Button("Start", Modifier.fillMaxWidth(), enabled = r.parts.all { !values[it.name].isNullOrBlank() }) {
+        problem = controller.run(r, values.toMap())
+        if (problem == null) onStarted()
+    } else Button("Turn on screen access", Modifier.fillMaxWidth(), onSettings)
 }
 
 @Composable

@@ -6,8 +6,16 @@ import com.tapprentice.chat.Chat
 import com.tapprentice.chat.ChatStore
 import com.tapprentice.chat.Message
 import com.tapprentice.chat.Role
+import com.tapprentice.chat.RoutineCall
 import com.tapprentice.chat.TaskState
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 class RoomChatStore(private val dao: ChatDao) : ChatStore {
 
@@ -22,11 +30,20 @@ class RoomChatStore(private val dao: ChatDao) : ChatStore {
 
     private fun message(r: MessageRow) = Message(
         r.id, r.chatId, Role.valueOf(r.role), r.text, r.at, r.modelSteps, r.callId, r.task?.let(TaskState::valueOf), r.result,
-        r.steps.split('\n').filter { it.isNotEmpty() }, SavedStep.decode(r.recording),
+        r.steps.split('\n').filter { it.isNotEmpty() }, SavedStep.decode(r.recording), decodeCall(r.routine),
     )
+
+    private fun encodeCall(c: RoutineCall?) = if (c == null) "" else buildJsonObject {
+        put("id", c.routineId)
+        putJsonObject("values") { c.values.forEach { (k, v) -> put(k, v) } }
+    }.toString()
+
+    private fun decodeCall(json: String) = if (json.isEmpty()) null else Json.parseToJsonElement(json).jsonObject.let { o ->
+        RoutineCall(o.getValue("id").jsonPrimitive.long, o.getValue("values").jsonObject.mapValues { it.value.jsonPrimitive.content })
+    }
 
     private fun row(m: Message) = MessageRow(
         m.id, m.chatId, m.role.name, m.text, m.at, m.modelSteps, m.callId, m.task?.name, m.result,
-        m.steps.joinToString("\n") { it.replace('\n', ' ') }, if (m.recording.isEmpty()) "" else SavedStep.encode(m.recording),
+        m.steps.joinToString("\n") { it.replace('\n', ' ') }, if (m.recording.isEmpty()) "" else SavedStep.encode(m.recording), encodeCall(m.routine),
     )
 }

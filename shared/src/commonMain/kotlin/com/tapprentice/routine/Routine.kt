@@ -11,6 +11,13 @@ data class Routine(val id: Long = 0, val name: String, val steps: List<SavedStep
     /** The steps with [values], by part name, in place of what was recorded. */
     fun filled(values: Map<String, String>): List<SavedStep> = steps.map { s -> s.copy(text = fill(s.text, values), label = fill(s.label, values)) }
 
+    /** The other way round: a step that was just done with [values], as it would have been recorded. */
+    fun emptied(step: SavedStep, values: Map<String, String>): SavedStep {
+        val used = parts.mapNotNull { p -> values[p.name]?.let { Part(p.example, it) } }
+        fun back(s: String) = replaceParts(s, used) { it.name }
+        return step.copy(text = back(step.text), label = back(step.label))
+    }
+
     private fun fill(text: String, values: Map<String, String>) = replaceParts(text, parts) { values[it.name] ?: it.example }
 
     companion object {

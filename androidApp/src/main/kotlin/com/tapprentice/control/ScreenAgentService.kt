@@ -269,7 +269,7 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
             is AgentAction.ScrollToEnd -> scrollToEnd(action.direction)
             is AgentAction.DoubleTap -> doubleTap(action.id?.let(screen::element)?.bounds)
             is AgentAction.Zoom -> zoom(action.closer)
-            AgentAction.Refresh -> screenSize().let { (w, h) -> done(gesture(w / 2, h * 35 / 100, w / 2, h * 85 / 100, 450)) }
+            AgentAction.Refresh -> openArea().let { (w, h) -> done(gesture(w / 2, h * 35 / 100, w / 2, h * 85 / 100, 450)) }
             AgentAction.PressEnter -> pressEnter()
             is AgentAction.ClearText -> withNode(action.id, screen) { node, _ ->
                 val empty = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "") }
@@ -331,8 +331,11 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
             val a = if (action.direction == ScrollDirection.DOWN) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
             if (node.performAction(a)) return ActionResult(true)
         }
-        val (w, h) = screenSize()
-        val b = target?.bounds ?: Bounds(0, h / 5, w, h * 4 / 5)
+        val (w, h) = openArea()
+        val whole = target?.bounds ?: Bounds(0, h / 5, w, h * 4 / 5)
+        // Only the part above the keyboard. A scroll across the keys would be taken for swipe typing.
+        val b = whole.copy(bottom = minOf(whole.bottom, h))
+        if (b.height < h / 10) return ActionResult(false, "the keyboard covers it")
         val dx = b.width * 3 / 10
         val dy = b.height * 3 / 10
         val (fx, fy) = when (action.direction) {
@@ -394,7 +397,7 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
     }
 
     private suspend fun swipe(direction: ScrollDirection): ActionResult {
-        val (w, h) = screenSize()
+        val (w, h) = openArea()
         // Starts away from the edges, where Android reads a swipe as its own back or home gesture.
         val left = w * 20 / 100
         val right = w * 80 / 100
@@ -425,7 +428,7 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
     }
 
     private suspend fun doubleTap(at: Bounds?): ActionResult {
-        val (w, h) = screenSize()
+        val (w, h) = openArea()
         val x = (at?.centerX ?: (w / 2)).toFloat()
         val y = (at?.centerY ?: (h / 2)).toFloat()
         fun tap(start: Long) = GestureDescription.StrokeDescription(Path().apply { moveTo(x, y); lineTo(x, y) }, start, 50)
@@ -433,7 +436,7 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
     }
 
     private suspend fun zoom(closer: Boolean): ActionResult {
-        val (w, h) = screenSize()
+        val (w, h) = openArea()
         val near = w * 8 / 100
         val far = w * 32 / 100
         fun finger(side: Int): GestureDescription.StrokeDescription {
@@ -490,6 +493,8 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
 
     /** The overlay ignores touches while a gesture runs, so the agent can never press its own Allow button. */
     private suspend fun gesture(x1: Int, y1: Int, x2: Int, y2: Int, millis: Long): Boolean {
+        // Whatever it was meant for is behind the keyboard, and this would press a key instead.
+        keyboard()?.let { k -> if (k.contains(x1, y1) || k.contains(x2, y2)) return false }
         val path = Path().apply {
             moveTo(x1.coerceAtLeast(0).toFloat(), y1.coerceAtLeast(0).toFloat())
             lineTo(x2.coerceAtLeast(0).toFloat(), y2.coerceAtLeast(0).toFloat())
@@ -529,6 +534,17 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
     private fun labelOf(pkg: String): String = runCatching {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
     }.getOrDefault(pkg)
+
+    private fun keyboard(): android.graphics.Rect? =
+        windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.let { android.graphics.Rect().also(it::getBoundsInScreen) }?.takeIf { !it.isEmpty }
+
+    /** The screen without the keyboard. */
+    private fun openArea(): Pair<Int, Int> {
+        val (w, h) = screenSize()
+        val top = keyboard()?.top ?: return w to h
+        // A small floating keyboard near the top does not cut the screen in two.
+        return w to if (top > h / 4) top else h
+    }
 
     private fun screenSize(): Pair<Int, Int> {
         val wm = getSystemService(WindowManager::class.java)

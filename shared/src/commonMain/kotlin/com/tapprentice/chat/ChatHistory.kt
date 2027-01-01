@@ -25,7 +25,7 @@ object ChatHistory {
                 Role.USER -> listOf(ChatJson.user(m.text))
                 Role.ASSISTANT -> {
                     val steps = decode(m.modelSteps)
-                    steps + ChatJson.callsIn(steps).map { ChatJson.result(it.id, describe(tasks[it.id])) }
+                    steps + ChatJson.callsIn(steps).map { ChatJson.result(it, describe(tasks[it.id])) }
                 }
                 Role.TASK -> emptyList() // its result is placed right after the call
             }
@@ -33,7 +33,7 @@ object ChatHistory {
     }
 
     private fun describe(task: Message?): String = when (task?.task) {
-        null -> "Not run. Only one task can be proposed at a time, and it needs a goal."
+        null -> "Not run. Only one task can be proposed at a time. A task needs a goal, and a routine needs its exact name and a value for every part."
         TaskState.PROPOSED, TaskState.CANCELLED -> "The user chose not to run this task."
         TaskState.RUNNING -> "The task is still running."
         else -> buildString {

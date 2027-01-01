@@ -33,8 +33,11 @@ sealed interface ChatEvent {
 
 interface ChatModel {
     /** Throws [GeminiException], worded for the user, when the reply can't be completed. */
-    fun reply(system: String, history: List<JsonObject>): Flow<ChatEvent>
+    fun reply(system: String, history: List<JsonObject>, routines: List<RoutineTool> = emptyList()): Flow<ChatEvent>
 }
+
+/** All that Gemini is told about a routine. */
+class RoutineTool(val name: String, val parts: List<String>)
 
 /** [http] must allow long replies, so it can't share the agent's client and its short time limit. */
 class GeminiChat(
@@ -43,9 +46,9 @@ class GeminiChat(
     private val apiKey: () -> String?,
 ) : ChatModel {
 
-    override fun reply(system: String, history: List<JsonObject>): Flow<ChatEvent> = flow {
+    override fun reply(system: String, history: List<JsonObject>, routines: List<RoutineTool>): Flow<ChatEvent> = flow {
         val key = apiKey() ?: throw GeminiException("Add your Gemini API key in Settings first.")
-        val body = ChatJson.request(system, history).toString()
+        val body = ChatJson.request(system, history, routines).toString()
         for (attempt in 1..2) {
             var started = false
             try {
@@ -143,9 +146,12 @@ private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimiti
 object ChatJson {
     const val TOOL = "run_phone_task"
 
-    class Call(val id: String, val goal: String)
+    const val ROUTINE_TOOL = "run_routine"
 
-    fun request(system: String, history: List<JsonObject>): JsonObject = buildJsonObject {
+    /** [goal] is empty unless it is a phone task, and [routine] unless it is a routine. */
+    class Call(val id: String, val tool: String, val goal: String, val routine: String = "", val values: Map<String, String> = emptyMap())
+
+    fun request(system: String, history: List<JsonObject>, routines: List<RoutineTool> = emptyList()): JsonObject = buildJsonObject {
         put("model", GeminiHttpApi.TEXT_MODEL)
         put("system_instruction", system)
         put("input", JsonArray(history))
@@ -169,6 +175,34 @@ object ChatJson {
                     putJsonArray("required") { add(JsonPrimitive("goal")) }
                 }
             }
+            if (routines.isNotEmpty()) addJsonObject {
+                put("type", "function")
+                put("name", ROUTINE_TOOL)
+                put("description", "Proposes one of the user's own routines, which they recorded once and can repeat with new values. The user sees the values and must press Start. " +
+                    "Routines, each with the parts that need a value:\n" + routines.joinToString("\n") { "- ${it.name}: ${it.parts.joinToString().ifEmpty { "no values" }}" })
+                putJsonObject("parameters") {
+                    put("type", "object")
+                    putJsonObject("properties") {
+                        putJsonObject("routine") {
+                            put("type", "string")
+                            putJsonArray("enum") { routines.forEach { add(JsonPrimitive(it.name)) } }
+                        }
+                        putJsonObject("values") {
+                            put("type", "array")
+                            put("description", "One entry for every part of the routine.")
+                            putJsonObject("items") {
+                                put("type", "object")
+                                putJsonObject("properties") {
+                                    putJsonObject("part") { put("type", "string") }
+                                    putJsonObject("value") { put("type", "string"); put("description", "Exactly what to type or look for.") }
+                                }
+                                putJsonArray("required") { add(JsonPrimitive("part")); add(JsonPrimitive("value")) }
+                            }
+                        }
+                    }
+                    putJsonArray("required") { add(JsonPrimitive("routine")); add(JsonPrimitive("values")) }
+                }
+            }
         }
     }
 
@@ -178,10 +212,10 @@ object ChatJson {
 
     fun model(text: String) = buildJsonObject { put("type", "model_output"); put("content", content(text)) }
 
-    fun result(callId: String, text: String) = buildJsonObject {
+    fun result(call: Call, text: String) = buildJsonObject {
         put("type", "function_result")
-        put("name", TOOL)
-        put("call_id", callId)
+        put("name", call.tool)
+        put("call_id", call.id)
         put("result", content(text))
     }
 
@@ -189,6 +223,9 @@ object ChatJson {
         (step["content"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.string("text") }.joinToString("")
 
     fun callsIn(steps: List<JsonObject>): List<Call> = steps.filter { it.string("type") == "function_call" }.map {
-        Call(it.string("id").orEmpty(), if (it.string("name") == TOOL) (it["arguments"] as? JsonObject)?.string("goal")?.trim().orEmpty() else "")
+        val arguments = it["arguments"] as? JsonObject ?: JsonObject(emptyMap())
+        val values = (arguments["values"] as? JsonArray).orEmpty().mapNotNull { v -> v as? JsonObject }.associate { v -> v.string("part").orEmpty() to v.string("value").orEmpty() }
+        val tool = it.string("name").orEmpty()
+        Call(it.string("id").orEmpty(), tool, if (tool == TOOL) arguments.string("goal")?.trim().orEmpty() else "", if (tool == ROUTINE_TOOL) arguments.string("routine").orEmpty() else "", values)
     }
 }

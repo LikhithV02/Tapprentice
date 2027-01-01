@@ -1,5 +1,6 @@
 package com.tapprentice.data
 
+import androidx.room.ColumnInfo
 import androidx.room.ConstructedBy
 import androidx.room.Dao
 import androidx.room.Database
@@ -45,6 +46,8 @@ data class MessageRow(
     val steps: String,
     /** SavedStep as JSON. */
     val recording: String,
+    /** RoutineCall as JSON, or empty. */
+    @ColumnInfo(defaultValue = "") val routine: String,
 )
 
 @Dao
@@ -93,7 +96,7 @@ interface RoutineDao {
     suspend fun delete(id: Long)
 }
 
-@Database(entities = [ChatRow::class, MessageRow::class, RoutineRow::class], version = 2)
+@Database(entities = [ChatRow::class, MessageRow::class, RoutineRow::class], version = 3)
 @ConstructedBy(ChatDatabaseConstructor::class)
 abstract class ChatDatabase : RoomDatabase() {
     abstract fun dao(): ChatDao
@@ -109,9 +112,15 @@ private val addRoutines = object : Migration(1, 2) {
     }
 }
 
+private val addRoutineCalls = object : Migration(2, 3) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE `messages` ADD COLUMN `routine` TEXT NOT NULL DEFAULT ''")
+    }
+}
+
 /** Everything that is kept on the phone. */
 class Storage internal constructor(builder: RoomDatabase.Builder<ChatDatabase>) {
-    private val database = builder.setDriver(BundledSQLiteDriver()).setQueryCoroutineContext(Dispatchers.IO).addMigrations(addRoutines).build()
+    private val database = builder.setDriver(BundledSQLiteDriver()).setQueryCoroutineContext(Dispatchers.IO).addMigrations(addRoutines, addRoutineCalls).build()
     val chats: ChatStore = RoomChatStore(database.dao())
     val routines: RoutineStore = RoomRoutineStore(database.routineDao())
 }
