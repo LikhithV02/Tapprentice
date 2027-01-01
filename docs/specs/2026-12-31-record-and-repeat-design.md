@@ -1,6 +1,6 @@
 # Stage 2, record and repeat: design
 
-Date: 31 December 2026. Status: approved, updated on 1 January 2027 after the tap test. Built. The checks on a phone are still to do. Builds on the [foundation](2026-12-31-foundation-design.md).
+Date: 31 December 2026. Status: approved, updated on 1 January 2027 after the tap test. Built and checked on a phone. See the results at the end. Builds on the [foundation](2026-12-31-foundation-design.md).
 
 ## What it does
 
@@ -151,3 +151,20 @@ tests pass, and the stage 1 benchmark still scores 15 of 17.
 2. **Recordings stay on the phone until you save them.** Afterwards Gemini sees only routine names and part names, plus a
    step when it has to help with it.
 3. **The app never changes a routine on its own.** You choose Remember this way.
+
+## Results on a phone
+
+1 January 2027, Motorola Edge 40 Neo.
+
+| Routine | Normal text | Larger text (1.3) | Gemini calls |
+|---|---|---|---|
+| Turn off dark theme, 3 steps | 14 s, with Settings left on another page | 14 s | None |
+| Calendar event with a new title, 5 steps | 6 s, started from chat | 6 s | None while running |
+| Settings search with a new word, 4 steps | 4 s | 7 s | None |
+
+There is no notes app on this phone, so the third routine is a Settings search.
+
+The benchmark scored 14 of 17, one short of the target. Auto-rotate and dial pad tones fail as before. The third is a sum,
+250 + 75, then divided by 5, where Gemini pressed divide before equals. The build that passed it the day before made the same
+mistake when run again, so it is the model's answer that varies. Not yet checked: a real send with Allow, and a step that
+Gemini has to work out on a phone.

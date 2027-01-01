@@ -26,8 +26,7 @@ object StepMatcher {
             if (found.isEmpty()) continue
             val same = found.filter { step.viewId.isNotEmpty() && it.viewId == step.viewId }.ifEmpty { found }
             // The text inside a button is the same thing as the button.
-            val usable = same.filter { it.id > 0 }.ifEmpty { same }
-            return usable
+            return same.filter { it.id > 0 }.ifEmpty { same }
         }
         return emptyList()
     }
@@ -38,7 +37,8 @@ object StepMatcher {
         step.action == "set" -> e.changesOption
         step.action == "set_slider" -> e.role == "slider"
         step.role == "field" -> e.editable
-        else -> !e.editable
+        // "Display" as the title of a page is not the "Display" that leads there.
+        else -> !e.editable && (e.id > 0 || step.role == "text")
     }
 
     private fun key(s: String) = s.trim().lowercase().replace(SPACES, " ")

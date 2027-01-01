@@ -290,4 +290,16 @@ class AgentLoopTest {
         val otp = UiElement(1, 1, "field", "Enter OTP", bounds = Bounds(0, 0, 9, 9), editable = true)
         assertNull(SavedStep.of(AgentAction.Type(1, "482913", false), screen(otp), null))
     }
+
+    @Test
+    fun aDigitMayBePressedManyTimesButNotForever() {
+        fun keys(shown: String) = screen(*(0..9).map { el(it + 1, "$it") }.toTypedArray(), el(20, "= $shown", "text"))
+        val typed = StringBuilder()
+        val phone = FakePhone(keys("")) { typed.append('5'); now = keys(typed.toString()) }
+        assertIs<AgentOutcome.Done>(run(phone, Script(*Array(6) { "do: tap 5" }, "do: done ok"), goal = "type 555555 on the calculator"))
+        assertEquals("555555", typed.toString())
+        val stuck = FakePhone(keys(""))
+        assertIs<AgentOutcome.Failed>(run(stuck, Script(*Array(6) { "do: tap 5" }), goal = "type 555555 on the calculator"))
+        assertEquals(2, stuck.performed.size)
+    }
 }

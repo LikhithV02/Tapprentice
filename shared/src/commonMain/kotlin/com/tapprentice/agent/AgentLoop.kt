@@ -249,7 +249,9 @@ class AgentLoop(
             // Also catches going back and forth, where the screen changes every time but nothing is achieved.
             val times = (seen[label] ?: 0) + 1
             seen[label] = times
-            if (repeats >= MAX_REPEATS || (times > MAX_SAME_STEP && action !is AgentAction.Scroll)) return AgentOutcome.Failed("I got stuck repeating \"$label\".")
+            // A number can have the same digit many times.
+            val digit = current.isKeypad && target?.label?.length == 1
+            if (repeats >= MAX_REPEATS || (times > MAX_SAME_STEP && action !is AgentAction.Scroll && !digit)) return AgentOutcome.Failed("I got stuck repeating \"$label\".")
 
             if (mode == AgentMode.GUIDE) {
                 val why = (reply as ParsedStep.Ok).why.ifEmpty { label }

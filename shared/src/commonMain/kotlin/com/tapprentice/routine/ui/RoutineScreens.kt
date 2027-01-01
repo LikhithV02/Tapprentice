@@ -30,9 +30,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -125,21 +125,24 @@ private fun Result(report: TaskReport?) {
     if (report != null) Text(report.message, color = c.txt0, fontSize = 14.sp, lineHeight = 20.sp)
 }
 
+private val VALUES = mapSaver<Map<String, String>>({ it }, { m -> m.mapValues { it.value as String } })
+
 @Composable
 private fun RunForm(r: Routine, controller: RoutineController, phoneReady: Boolean, onSettings: () -> Unit, onStarted: () -> Unit) {
     val c = LocalAppColors.current
-    val values = remember(r.id) { mutableStateMapOf<String, String>() }
+    // Kept when the phone is turned.
+    var values by rememberSaveable(r.id, stateSaver = VALUES) { mutableStateOf(emptyMap()) }
     var problem by remember(r.id) { mutableStateOf<String?>(null) }
     r.steps.forEachIndexed { i, s -> Text("${i + 1}. ${s.inWords(r.parts)}", color = c.txt1, fontSize = 14.sp, lineHeight = 20.sp) }
     r.parts.forEach { p ->
         OutlinedTextField(
-            values[p.name].orEmpty(), { values[p.name] = it; problem = null }, Modifier.fillMaxWidth(), maxLines = 5,
+            values[p.name].orEmpty(), { values = values + (p.name to it); problem = null }, Modifier.fillMaxWidth(), maxLines = 5,
             label = { Text(p.name) }, placeholder = { Text("Recorded: ${p.example.take(60)}", color = c.txt2) },
         )
     }
     problem?.let { Text(it, color = c.amber, fontSize = 13.sp) }
     if (phoneReady) Button("Start", Modifier.fillMaxWidth(), enabled = r.parts.all { !values[it.name].isNullOrBlank() }) {
-        problem = controller.run(r, values.toMap())
+        problem = controller.run(r, values)
         if (problem == null) onStarted()
     } else Button("Turn on screen access", Modifier.fillMaxWidth(), onSettings)
 }

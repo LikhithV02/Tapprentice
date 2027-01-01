@@ -37,7 +37,7 @@ class RoutineRunnerTest {
         override suspend fun screenshot(): ByteArray? = null
         override suspend fun settle() = Unit
         override fun highlight(element: UiElement?) = Unit
-        override fun apps() = listOf(InstalledApp("Chat", "chat"), InstalledApp("PhonePe", "com.phonepe.app"))
+        override fun apps() = listOf(InstalledApp("Chat", "chat"), InstalledApp("PhonePe", "com.phonepe.app"), InstalledApp("Settings", "settings"))
         override suspend fun perform(action: AgentAction, screen: ScreenSnapshot): ActionResult {
             val target = action.targetId?.let(screen::element)
             done += action::class.simpleName + (target?.let { " ${it.label.substringBefore(" · ")}" } ?: "") + ((action as? AgentAction.Type)?.let { " = ${it.text}" } ?: "")
@@ -218,6 +218,24 @@ class RoutineRunnerTest {
         val phone = Phone(people("Asha")) { _, _ -> }
         run(phone, r = routine.copy(steps = listOf(routine.steps[1])))
         assertEquals(listOf("Tap Asha"), phone.done)
+    }
+
+    @Test
+    fun aPageTitleIsNotTakenForTheButtonThatLeadsThere() {
+        val main = screen("settings", e(1, "Sound · Volume"), e(2, "Display · Dark theme"))
+        val page = screen("settings", e(0, "Display", "text"), e(1, "Dark theme", "switch", checked = true))
+        val phone = Phone(page) { a, t ->
+            when {
+                a == AgentAction.Back -> now = main
+                t?.label?.startsWith("Display") == true -> now = page
+                t?.label == "Dark theme" -> now = screen("settings", e(0, "Display", "text"), e(1, "Dark theme", "switch"))
+            }
+        }
+        val light = Routine(name = "Light", parts = emptyList(), steps = listOf(
+            SavedStep("open_app", "settings", text = "Settings"), SavedStep("tap", "settings", "item", "Display · Dark theme"), SavedStep("set", "settings", "switch", "Dark theme", state = "off"),
+        ))
+        assertIs<AgentOutcome.Done>(run(phone, r = light).outcome)
+        assertEquals(listOf("OpenApp", "Back", "Tap Display", "Tap Dark theme"), phone.done)
     }
 
     // ── Matching ──────────────────────────────────────────────────────────────
