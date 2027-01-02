@@ -262,7 +262,9 @@ class AgentLoop(
             seen[label] = times
             // A number can have the same digit many times.
             val digit = current.isKeypad && target?.label?.length == 1
-            if (repeats >= MAX_REPEATS || (times > MAX_SAME_STEP && action !is AgentAction.Scroll && !digit)) return AgentOutcome.Failed("I got stuck repeating \"$label\".")
+            // Going through short videos or photos is the same swipe each time. If nothing moves, the line above sees it.
+            val onward = action is AgentAction.Scroll || action is AgentAction.Swipe
+            if (repeats >= MAX_REPEATS || (times > MAX_SAME_STEP && !onward && !digit)) return AgentOutcome.Failed("I got stuck repeating \"$label\".")
 
             if (mode == AgentMode.GUIDE) {
                 val why = (reply as ParsedStep.Ok).why.ifEmpty { label }

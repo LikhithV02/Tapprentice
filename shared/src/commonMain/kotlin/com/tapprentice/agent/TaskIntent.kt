@@ -77,6 +77,13 @@ object TaskIntent {
     private val WRITE = Regex("^(?:type|write|enter)\\b(.*)")
     private val MORE_STEPS = Regex("\\b(?:and|then|after|until|every|all|each|both|twice|times)\\b|,")
 
+    private const val ITEM = "(?:one|(?:short )?video|clip|short|reel|photo|picture|image|story|status|post|slide|page|card|tab)"
+    /** One step on, and nothing else: "go to the next video", "skip this reel", "swipe up on this". */
+    private val ONE_ON = Regex(
+        "^(?:(?:(?:go|move|skip|swipe|scroll|flick)(?: up| down| left| right)?(?: on)?(?: to)?|show(?: me)?|play|see|watch)? ?(?:the |a )?(?:next|previous|another)(?: $ITEM)?" +
+            "|(?:skip|swipe past) (?:this|the)(?: $ITEM)?|(?:swipe|flick) (?:up|down|left|right)(?: once)?(?: (?:on|in) (?:this|the|my) [a-z ]+)?)$"
+    )
+
     /**
      * True when the user named one single touch and [action] was it, so there is nothing left to work
      * out. Carrying on would risk pressing something they never asked for.
@@ -85,6 +92,8 @@ object TaskIntent {
         val g = CommandRouter.normalise(goal)
         // Sliders have steps, so 30% may read back as 27% and look unfinished.
         if (action is AgentAction.SetSlider) return percent(g) == action.percent && !MORE_STEPS.containsMatchIn(g)
+        // The new video looks as unfinished as the last one, so the model would go on and on.
+        if (action is AgentAction.Swipe) return ONE_ON.matches(g) && !MORE_STEPS.containsMatchIn(g)
         val (rest, fits) = TOUCH.find(g)?.let { it.groupValues[1] to (action is AgentAction.Tap || action is AgentAction.LongPress || action is AgentAction.DoubleTap) }
             ?: WRITE.find(g)?.let { it.groupValues[1] to (action is AgentAction.Type && !action.submit) } ?: return false
         return fits && !MORE_STEPS.containsMatchIn(rest)

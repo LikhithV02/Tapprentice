@@ -149,5 +149,8 @@ class CommandRouterTest {
         assertFalse(TaskIntent.isWholeOf("turn on dark theme", AgentAction.Tap(1)))
         assertTrue(TaskIntent.isWholeOf("set the media volume to 30 percent", AgentAction.SetSlider(1, 30)))
         assertFalse(TaskIntent.isWholeOf("set the volume to 30 percent and open maps", AgentAction.SetSlider(1, 30)))
+        val up = AgentAction.Swipe(ScrollDirection.UP)
+        for (once in listOf("go to the next video", "next", "next reel", "Skip this video.", "show me another one", "swipe up on this video", "swipe to the next short")) assertTrue(TaskIntent.isWholeOf(once, up), once)
+        for (more in listOf("swipe up 6 times", "keep swiping up", "swipe up until video 10", "find the next video about cats", "go to the next video and like it", "next 5 videos")) assertFalse(TaskIntent.isWholeOf(more, up), more)
     }
 }

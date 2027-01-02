@@ -336,6 +336,20 @@ class AgentLoopTest {
         assertEquals(2, stuck.performed.size)
     }
 
+    @Test
+    fun swipingThroughVideosIsNotBeingStuckUnlessNothingMoves() {
+        fun video(n: Int) = screen(el(1, "Video $n"), el(2, "Like"))
+        var n = 0
+        val phone = FakePhone(video(0)) { now = video(++n) }
+        val brain = Script(*Array(8) { "do: swipe up" }, "do: done ok")
+        assertIs<AgentOutcome.Done>(run(phone, brain, goal = "swipe up 8 times in shorts"))
+        assertEquals(8, n)
+        assertContains(brain.prompts.last(), "- Swipe up, 8 times in a row")
+        val still = FakePhone(video(0))
+        assertIs<AgentOutcome.Failed>(run(still, Script(*Array(8) { "do: swipe up" }), goal = "swipe up 8 times in shorts"))
+        assertEquals(2, still.performed.size)
+    }
+
     private fun conversation(typed: String?) = screen(
         el(1, "Asha", "item").copy(bounds = Bounds(0, 50, 900, 150)), el(2, "Message", "field", typed).copy(editable = true, fullText = typed, bounds = Bounds(0, 1800, 800, 1900)),
         el(3, "Send", "icon").copy(bounds = Bounds(800, 1800, 900, 1900)),
