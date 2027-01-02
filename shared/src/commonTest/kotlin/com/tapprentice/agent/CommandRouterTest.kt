@@ -80,6 +80,15 @@ class CommandRouterTest {
     }
 
     @Test
+    fun anAppThatIsNotThereIsNotSwappedForAnother() {
+        val others = listOf("JioHotstar", "Disney+ Hotstar", "Docs", "Drive", "Brave").map { InstalledApp(it, it) }
+        for (name in listOf("Google Sheets", "Sheets", "Chrome")) assertNull(CommandRouter(others).findApp(name), name)
+        val all = CommandRouter(others + InstalledApp("Sheets", "s") + InstalledApp("WhatsApp", "w"))
+        for (name in listOf("Google Sheets", "google sheets", "Sheets", "sheet")) assertEquals("s", all.findApp(name)?.packageName, name)
+        for (name in listOf("Vats app", "what's app")) assertEquals("w", all.findApp(name)?.packageName, name)
+    }
+
+    @Test
     fun stopWordsMatchWholePhrasesOnly() {
         assertTrue(CommandRouter.isStop("Stop."))
         assertTrue(CommandRouter.isStop("cancel that"))

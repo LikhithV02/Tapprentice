@@ -9,6 +9,8 @@ object SoundMatch {
 
     private const val LIMIT = 0.36
     private const val CLEAR_LEAD = 0.05
+    /** A short name is always "close" to a long one, because little of it can differ: "Sheets" was taken for "JioHotstar". */
+    private const val SAME_LENGTH = 0.55
     private const val VOWELS = "aeiouy"
     private val ALIKE = listOf("bpvwf", "td", "szcxj", "kgqc", "mn", "lr")
     private val SPELLINGS = listOf("ph" to "f", "wh" to "w", "vh" to "w", "ck" to "k", "ee" to "i", "oo" to "u", "tion" to "shn")
@@ -18,9 +20,9 @@ object SoundMatch {
     fun rank(heard: String, names: Collection<String>): List<Candidate> {
         val h = key(heard)
         if (h.length < 2) return emptyList()
-        return names.distinct().map { n ->
+        return names.distinct().mapNotNull { n ->
             val k = key(n)
-            Candidate(n, distance(h, k) / maxOf(h.length, k.length, 1))
+            if (minOf(h.length, k.length) < maxOf(h.length, k.length) * SAME_LENGTH) null else Candidate(n, distance(h, k) / maxOf(h.length, k.length, 1))
         }.filter { it.distance <= LIMIT }.sortedBy { it.distance }
     }
 

@@ -246,7 +246,8 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
     override fun apps(): List<InstalledApp> {
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         return packageManager.queryIntentActivities(launcher, 0)
-            .map { app -> InstalledApp(labels.getOrPut(app.activityInfo.name) { app.loadLabel(packageManager).toString() }, app.activityInfo.packageName) }
+            // Drive, Docs and Sheets share one class name, and so do Chrome and Brave, so the package is part of the key.
+            .map { app -> InstalledApp(labels.getOrPut("${app.activityInfo.packageName}/${app.activityInfo.name}") { app.loadLabel(packageManager).toString() }, app.activityInfo.packageName) }
             .distinctBy { it.packageName }
     }
 
