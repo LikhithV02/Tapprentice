@@ -102,6 +102,8 @@ class AgentLoop(
     private val guideTimeoutMillis: Long = 120_000,
     /** Every task is planned with the model, even one that could be matched without it. */
     private val alwaysPlan: Boolean = false,
+    /** The task is in one web page, so there are no apps or settings to go to. */
+    private val onlyPage: Boolean = false,
 ) {
     private val startedAt = clock()
     private val steps = StepRunner(screen, user, policy)
@@ -192,7 +194,7 @@ class AgentLoop(
             val t0 = clock()
             val raw = brain.decide(
                 StepRequest(
-                    system = AgentPrompts.system(mode, useScreenshots),
+                    system = AgentPrompts.system(mode, useScreenshots, onlyPage),
                     full = AgentPrompts.step(task.goal, task.history, current, now(), problem),
                     image = image,
                     kind = StepKind.NEXT,
@@ -301,7 +303,7 @@ class AgentLoop(
         val t0 = clock()
         val raw = brain.decide(
             StepRequest(
-                system = if (alreadyShown) AgentPrompts.system(mode, useScreenshots) else AgentPrompts.READER,
+                system = if (alreadyShown) AgentPrompts.system(mode, useScreenshots, onlyPage) else AgentPrompts.READER,
                 full = if (alreadyShown) AgentPrompts.answer(task.goal, current) else AgentPrompts.read(task.goal, current),
                 image = null,
                 kind = if (alreadyShown) StepKind.ANSWER else StepKind.READ,

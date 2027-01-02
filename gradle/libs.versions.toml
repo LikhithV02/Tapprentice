@@ -11,6 +11,7 @@ coroutines = "1.9.0"
 serialization = "1.7.3"
 datetime = "0.7.1"
 ktor = "3.1.0"
+webkit = "1.14.0"
 sherpa = "v1.12.25"
 room = "2.7.0"
 sqlite = "2.5.0"
@@ -29,6 +30,7 @@ coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", ve
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
+androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }
 ktor-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktor-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 ktor-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }

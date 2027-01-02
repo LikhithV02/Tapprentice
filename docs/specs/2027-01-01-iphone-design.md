@@ -30,6 +30,8 @@ The card shows every value in full, and nothing happens before you press it. Onl
 **Shortcuts take the place of routines.** You build one in Apple's app, and tell Tapprentice its name. To run something at a set time, use an
 automation in the Shortcuts app.
 
+On public websites it can do the work itself, in its [own browser](2027-01-02-browser-design.md).
+
 ## How it is built
 
 | Part | Role |

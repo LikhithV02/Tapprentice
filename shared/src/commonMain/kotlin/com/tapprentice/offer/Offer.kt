@@ -1,6 +1,7 @@
 package com.tapprentice.offer
 
 import com.tapprentice.chat.TaskReport
+import com.tapprentice.web.WebScreen
 import io.ktor.http.encodeURLParameter
 
 class OfferValue(val name: String, val about: String, val required: Boolean = true, val choices: List<String> = emptyList())
@@ -41,6 +42,13 @@ enum class OfferKind(val tool: String, val about: String, val values: List<Offer
     ),
     APP("open_app", "Opens an app on the iPhone. It can only be opened, not used. Only the listed apps can be opened.", listOf(OfferValue("app", "Which one.", choices = IPHONE_APPS.keys.toList()), OfferValue("steps", "Where to tap once it is open, as a short path like: General, then About. Names change between iOS versions, so if you are not sure of one for this version, say to use the search box in that app and what to type. Give this whenever the user wants something done inside the app.", required = false))),
     LINK("open_link", "Opens a web page, or a place or route in Apple Maps with an https://maps.apple.com link.", listOf(OfferValue("url", "The full https address."), OfferValue("title", "What it is, in a few words."))),
+    WEB(
+        "use_website", "Opens a website in the app's own browser and does something there by itself: reads, searches, taps, fills in, plays. The user watches and can stop it. It is not signed in anywhere, and it can't pay, sign in or solve a captcha.",
+        listOf(
+            OfferValue("url", "The full https address to start from. Only one you are sure exists. For a search use https://duckduckgo.com/?q=…"),
+            OfferValue("goal", "The whole task on that website, as an instruction with everything it needs to know, and when it is finished. It does not see this conversation."),
+        ),
+    ),
 }
 
 /** Apps with a public way to open them. No payment, banking or trading app belongs here. */
@@ -70,6 +78,7 @@ data class Offer(val kind: OfferKind, val values: Map<String, String>) {
         }
         OfferKind.SHORTCUT -> "Run your shortcut “${this["name"]}”${if (this["text"].isEmpty()) "" else "\nWith: ${this["text"]}"}"
         OfferKind.APP -> "Open ${this["app"]}" + if (this["steps"].isEmpty()) "" else "\nThen tap: ${this["steps"]}\n(Names can differ on your iPhone)"
+        OfferKind.WEB -> "On ${WebScreen.hostOf(this["url"])}\n${this["goal"]}"
         OfferKind.LINK -> "Open ${this["title"]}\n${this["url"]}"
     }
 
@@ -81,6 +90,7 @@ data class Offer(val kind: OfferKind, val values: Map<String, String>) {
         OfferKind.ALARM -> "Set alarm"
         OfferKind.SHORTCUT -> "Run"
         OfferKind.APP, OfferKind.LINK -> "Open"
+        OfferKind.WEB -> "Start"
     }
 
     /** Null for what is done without leaving the app. */
@@ -94,7 +104,7 @@ data class Offer(val kind: OfferKind, val values: Map<String, String>) {
         OfferKind.SHORTCUT -> "shortcuts://run-shortcut?name=${part(this["name"])}" + if (this["text"].isEmpty()) "" else "&input=text&text=${part(this["text"])}"
         OfferKind.APP -> IPHONE_APPS[this["app"]]
         OfferKind.LINK -> this["url"]
-        OfferKind.EVENT, OfferKind.REMINDER, OfferKind.ALARM -> null
+        OfferKind.EVENT, OfferKind.REMINDER, OfferKind.ALARM, OfferKind.WEB -> null
     }
 
     /** What is left for the user, or what was done. */
@@ -106,7 +116,7 @@ data class Offer(val kind: OfferKind, val values: Map<String, String>) {
         OfferKind.ALARM -> "The alarm is set. It isn't shown in the Clock app. To delete it, open Settings in Tapprentice."
         OfferKind.SHORTCUT -> "Started “${this["name"]}” in Shortcuts. I can't see how it went."
         OfferKind.APP -> "Opened ${this["app"]}. Apple lets me open it, but not see or tap inside." + if (this["steps"].isEmpty()) "" else " Tap: ${this["steps"]}."
-        OfferKind.LINK -> "Opened."
+        OfferKind.LINK, OfferKind.WEB -> "Opened."
     }
 
     /** For an alarm that repeats, 1 for Monday to 7 for Sunday. */

@@ -12,6 +12,7 @@ For personal use, with your own Gemini API key. There is no server and no accoun
   your app names go to Google's Gemini. With a free key, Google may use them to improve its products.
 - **It refuses to handle payments.** It won't open or read known payment, banking and trading apps, or pages that look like a
   UPI PIN, card or checkout screen. It recognises English wording only and can miss one, so watch it near payments.
+- **On public websites it works in its own browser**, inside the app, on Android and iPhone. The text of the page goes to Gemini. It is not signed in anywhere, and asks before it submits anything.
 - **You can close off other apps** in Settings, under Apps to stay out of. It won't open, read or tap in them. The same service's website in a browser is not covered.
 - **WhatsApp bans numbers for automated or bulk messaging.** A message you approve with Start is sent without asking again, so don't use it for many people.
 - It comes without warranty. See [LICENSE](LICENSE).

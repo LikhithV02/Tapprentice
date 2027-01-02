@@ -35,7 +35,7 @@ sealed interface ChatEvent {
 
 interface ChatModel {
     /** Throws [GeminiException], worded for the user, when the reply can't be completed. */
-    fun reply(system: String, history: List<JsonObject>, routines: List<RoutineTool> = emptyList(), offers: List<OfferKind> = emptyList()): Flow<ChatEvent>
+    fun reply(system: String, history: List<JsonObject>, routines: List<RoutineTool> = emptyList(), offers: List<OfferKind> = emptyList(), phone: Boolean = true): Flow<ChatEvent>
 }
 
 /** All that Gemini is told about a routine. */
@@ -48,9 +48,9 @@ class GeminiChat(
     private val apiKey: () -> String?,
 ) : ChatModel {
 
-    override fun reply(system: String, history: List<JsonObject>, routines: List<RoutineTool>, offers: List<OfferKind>): Flow<ChatEvent> = flow {
+    override fun reply(system: String, history: List<JsonObject>, routines: List<RoutineTool>, offers: List<OfferKind>, phone: Boolean): Flow<ChatEvent> = flow {
         val key = apiKey() ?: throw GeminiException("Add your Gemini API key in Settings first.")
-        val body = ChatJson.request(system, history, routines, offers).toString()
+        val body = ChatJson.request(system, history, routines, offers, phone).toString()
         for (attempt in 1..2) {
             var started = false
             try {
@@ -153,8 +153,8 @@ object ChatJson {
     /** [goal] is empty unless it is a phone task, and [routine] unless it is a routine. */
     class Call(val id: String, val tool: String, val goal: String, val routine: String = "", val values: Map<String, String> = emptyMap(), val offer: Offer? = null)
 
-    /** With [offers] the phone can't be controlled, so they are all there is. */
-    fun request(system: String, history: List<JsonObject>, routines: List<RoutineTool> = emptyList(), offers: List<OfferKind> = emptyList()): JsonObject = buildJsonObject {
+    /** [phone] is false where the phone can't be controlled. */
+    fun request(system: String, history: List<JsonObject>, routines: List<RoutineTool> = emptyList(), offers: List<OfferKind> = emptyList(), phone: Boolean = true): JsonObject = buildJsonObject {
         put("model", GeminiHttpApi.TEXT_MODEL)
         put("system_instruction", system)
         put("input", JsonArray(history))
@@ -179,7 +179,7 @@ object ChatJson {
                     putJsonArray("required") { o.values.filter { it.required }.forEach { add(JsonPrimitive(it.name)) } }
                 }
             }
-            if (offers.isEmpty()) addJsonObject {
+            if (phone) addJsonObject {
                 put("type", "function")
                 put("name", TOOL)
                 put("description", "Proposes a task for an agent that operates this phone: opening apps, tapping, typing, changing settings, reading what is on a screen. The user sees the goal and must press Start.")

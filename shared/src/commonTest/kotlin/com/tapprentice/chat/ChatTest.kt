@@ -158,7 +158,7 @@ class ChatTest {
     private class Script(vararg replies: Flow<ChatEvent>) : ChatModel {
         private val queue = ArrayDeque(replies.toList())
         val histories = mutableListOf<List<JsonObject>>()
-        override fun reply(system: String, history: List<JsonObject>, routines: List<RoutineTool>, offers: List<OfferKind>): Flow<ChatEvent> { histories += history; return queue.removeFirst() }
+        override fun reply(system: String, history: List<JsonObject>, routines: List<RoutineTool>, offers: List<OfferKind>, phone: Boolean): Flow<ChatEvent> { histories += history; return queue.removeFirst() }
     }
 
     private fun says(text: String) = flow { emit(ChatEvent.Text(text)); emit(ChatEvent.Finished(listOf(ChatJson.model(text)))) }
@@ -315,8 +315,9 @@ class ChatTest {
 
     @Test
     fun geminiIsToldOnlyWhatThisPhoneCanDo() {
-        fun tools(offers: List<OfferKind>) = ChatJson.request("s", emptyList(), emptyList(), offers)["tools"]!!.jsonArray.map { it.jsonObject["name"]!!.jsonPrimitive.content }
-        assertEquals(listOf("run_phone_task"), tools(emptyList()))
-        assertEquals(listOf("write_message", "write_mail", "add_event", "add_reminder", "set_alarm", "run_shortcut", "open_app", "open_link"), tools(OfferKind.entries))
+        fun tools(offers: List<OfferKind>, phone: Boolean = false) = ChatJson.request("s", emptyList(), emptyList(), offers, phone)["tools"]!!.jsonArray.map { it.jsonObject["name"]!!.jsonPrimitive.content }
+        assertEquals(listOf("run_phone_task"), tools(emptyList(), phone = true))
+        assertEquals(listOf("use_website", "run_phone_task"), tools(listOf(OfferKind.WEB), phone = true))
+        assertEquals(listOf("write_message", "write_mail", "add_event", "add_reminder", "set_alarm", "run_shortcut", "open_app", "open_link", "use_website"), tools(OfferKind.entries))
     }
 }

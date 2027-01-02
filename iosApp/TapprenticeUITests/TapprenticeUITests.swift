@@ -172,4 +172,28 @@ final class TapprenticeUITests: XCTestCase {
         XCTAssertTrue(ringing.waitForExistence(timeout: 130))
         keep("alarm-rings")
     }
+
+    // MARK: Websites. The agent works in the app's own browser, and these wait for it to finish by itself.
+
+    private func website(_ words: String, name: String, allow: Bool = false) throws {
+        try ask(words)
+        press("Start", timeout: 40)
+        let back = app.buttons["Back to chat"].firstMatch
+        let end = Date().addingTimeInterval(200)
+        var shots = 0
+        while !back.exists, Date() < end {
+            if allow, app.buttons["Allow"].firstMatch.exists { keep("\(name)-asks"); sleep(1); app.buttons["Allow"].firstMatch.tap() }
+            if shots < 1, Date().timeIntervalSince(end) > -185 { keep("\(name)-during"); shots += 1 }
+            sleep(1)
+        }
+        keep("\(name)-end")
+        XCTAssertTrue(back.exists, "It did not finish")
+        back.tap()
+        XCTAssertTrue(text("Done").waitForExistence(timeout: 5))
+        keep("\(name)-chat")
+    }
+
+    func testWebGame() throws { try website("Go to playtictactoe.org and play one full game against the computer until it is over, and tell me who won", name: "game") }
+    func testWebWeather() throws { try website("Use a website to look up the weather in Bengaluru right now and tell me the temperature", name: "weather") }
+    func testWebForm() throws { try website("Fill in the practice form at https://httpbin.org/forms/post with the name Asha, a medium pizza with onion, and submit it", name: "form", allow: true) }
 }

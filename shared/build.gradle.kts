@@ -44,6 +44,7 @@ kotlin {
             implementation(kotlin("test"))
             implementation(libs.ktor.mock)
         }
+        androidMain.dependencies { implementation(libs.androidx.webkit) }
         iosMain.dependencies { implementation(libs.ktor.darwin) }
     }
 }

@@ -113,7 +113,7 @@ fun ChatScreen(
             val partial = ui.partial.takeIf { ui.replyingTo != null && ui.replyingTo == ui.chatId }
             Conversation(
                 messages, partial, phoneReady, Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth(),
-                onStart = { if (controller.startTask(it)) onTaskStarted() }, onCancel = controller::cancelTask, onSettings = onSettings, onSaveRoutine = onSaveRoutine, onRoutines = onRoutines,
+                onStart = { if (controller.startTask(it) && it.offer == null) onTaskStarted() }, onCancel = controller::cancelTask, onSettings = onSettings, onSaveRoutine = onSaveRoutine, onRoutines = onRoutines,
             )
             ui.error?.let { Careful(it, NOTICE, if (ui.canRetry) "Try again" else "OK", if (ui.canRetry) controller::retry else controller::dismissError) }
             if (!hasKey) Careful("Add your Gemini API key to start.", NOTICE, "Add key", onSettings)
@@ -191,10 +191,12 @@ private fun TaskCard(m: Message, phoneReady: Boolean, onStart: (Message) -> Unit
         if (m.recording.isNotEmpty()) TextAction("Save as routine") { onSaveRoutine(m.recording) }
         if (m.task == TaskState.PROPOSED) {
             if (m.routine == null && m.offer == null && SendApproval.of(m.text) != null) Text("Start also sends it. I ask again only if something on the screen is different.", color = c.inkSoft, style = t.small)
-            if (!phoneReady) Text("I need screen access for this. You can turn it on in Settings.", color = c.inkSoft, style = t.small)
+            // What is prepared, or done in the app's own browser, needs no access to the screen.
+            val ready = phoneReady || m.offer != null
+            if (!ready) Text("I need screen access for this. You can turn it on in Settings.", color = c.inkSoft, style = t.small)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AppButton("Not now", Modifier.weight(1f), Tone.QUIET) { onCancel(m) }
-                if (phoneReady) AppButton(m.offer?.button ?: "Start", Modifier.weight(1f)) { onStart(m) }
+                if (ready) AppButton(m.offer?.button ?: "Start", Modifier.weight(1f)) { onStart(m) }
                 else AppButton("Open Settings", Modifier.weight(1f), onClick = onSettings)
             }
         }

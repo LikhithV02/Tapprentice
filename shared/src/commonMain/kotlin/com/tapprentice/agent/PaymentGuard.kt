@@ -9,6 +9,9 @@ object PaymentGuard {
     fun isPaymentApp(packageName: String, label: String): Boolean =
         packageName in APPS || APP_HINTS.any { it in packageName.lowercase() } || APP_NAME.containsMatchIn(label)
 
+    /** Banks and shops' payment pages on the web. [host] is the address alone, like "netbanking.hdfcbank.com". */
+    fun isPaymentSite(host: String): Boolean = SITE.containsMatchIn(host) || host.split('.').any { APP_NAME.containsMatchIn(it) }
+
     fun isPaymentPage(elements: List<UiElement>): Boolean {
         val labels = elements.map { it.label.lowercase().trim() }
         val fields = elements.filter { it.editable }
@@ -68,6 +71,10 @@ object PaymentGuard {
     private val APP_HINTS = listOf("bank", ".upi", "wallet", "org.npci.")
     private val APP_NAME = Regex("\\b(?:bank|banking|upi|wallet|bhim|phonepe|paytm|gpay|payzapp|mobikwik|freecharge|paypal|zerodha|groww|upstox|robinhood|metatrader ?\\d?|webull)\\b|\\bpay$", RegexOption.IGNORE_CASE)
 
+    private val SITE = Regex(
+        "bank|wallet|(?:^|\\.)(?:pay|payments?|checkout|upi|secure|securegw)\\.|(?:^|\\.)(?:onlinesbi|sbi|razorpay|stripe|billdesk|ccavenue|payu|payubiz|cashfree|juspay|phonepe|paytm|paypal|venmo|wise|revolut|" +
+            "cred|mobikwik|freecharge|zerodha|groww|upstox|angelone|dhan|fyers|binance|coinbase|coindcx|coinswitch|wazirx|bybit|robinhood|tradingview)\\.",
+    )
     private val COMPOSER = Regex("\\b(?:message|reply|comment|write|chat)\\b", RegexOption.IGNORE_CASE)
     private val PIN_TITLE = Regex("^(?:please )?(?:enter|set|create|confirm|re-?enter|change|reset)\\b.*\\bupi[- ]?pin\\b")
     private val CARD_CODE = Regex("\\b(?:cvv|cvc)\\d?\\b")

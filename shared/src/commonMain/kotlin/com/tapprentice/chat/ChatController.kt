@@ -52,6 +52,8 @@ class ChatController(
     /** Set where the phone can't be controlled. Things are then prepared for the user instead. */
     private val offers: OfferAgent? = null,
     private val timeInWords: (String) -> String = { it },
+    /** Works in websites, in the app's own browser. */
+    private val web: OfferAgent? = null,
 ) {
     private val _ui = MutableStateFlow(ChatUi())
     val ui: StateFlow<ChatUi> = _ui.asStateFlow()
@@ -105,7 +107,7 @@ class ChatController(
         _ui.update { it.copy(replyingTo = chatId, partial = "") }
         val written = StringBuilder()
         try {
-            model.reply(system(), ChatHistory.build(store.history(chatId)), routines.value.map { r -> RoutineTool(r.name, r.parts.map { it.name }) }, if (offers == null) emptyList() else OfferKind.entries).collect { event ->
+            model.reply(system(), ChatHistory.build(store.history(chatId)), routines.value.map { r -> RoutineTool(r.name, r.parts.map { it.name }) }, kinds, offers == null).collect { event ->
                 when (event) {
                     is ChatEvent.Text -> {
                         written.append(event.more)
@@ -133,7 +135,8 @@ class ChatController(
     /** Null when it can't be carried out as it is. Gemini is told so on the next turn. */
     private fun proposal(chatId: Long, call: ChatJson.Call): Message? {
         val card = Message(chatId = chatId, role = Role.TASK, text = call.goal, at = now(), callId = call.id, task = TaskState.PROPOSED)
-        if (offers != null) return call.offer?.let { card.copy(text = it.inWords(timeInWords), offer = it) }
+        if (call.offer?.kind in kinds) return call.offer?.let { card.copy(text = it.inWords(timeInWords), offer = it) }
+        if (offers != null) return null
         if (call.goal.isNotEmpty()) return card
         val routine = routines.value.firstOrNull { it.name.equals(call.routine, ignoreCase = true) } ?: return null
         val values = routine.parts.associate { p -> p.name to call.values.entries.firstOrNull { it.key.equals(p.name, ignoreCase = true) }?.value.orEmpty() }
@@ -160,7 +163,7 @@ class ChatController(
         val call = message.routine
         val routine = call?.let { c -> routines.value.firstOrNull { it.id == c.routineId } }
         val problem = when {
-            message.offer != null -> offers?.run(message.offer, onEnd) ?: if (offers == null) "This phone can't do that." else null
+            message.offer != null -> (if (message.offer.kind == OfferKind.WEB) web else offers).let { if (it == null) "This phone can't do that." else it.run(message.offer, onEnd) }
             call == null -> phone.run(message.text, onEnd)
             routine == null -> "That routine has been deleted."
             else -> phone.run(routine, call.values, onEnd)
@@ -180,10 +183,17 @@ class ChatController(
 
     fun dismissError() = _ui.update { it.copy(error = null) }
 
-    private fun system() = "${if (offers == null) INSTRUCTIONS else OFFERING}\nIt is now ${clock()}."
+    private val kinds = OfferKind.entries.filter { if (it == OfferKind.WEB) web != null else offers != null }
+
+    private fun system() = "${if (offers == null) INSTRUCTIONS else OFFERING}${if (web == null) "" else if (offers == null) WEB_HERE + WEB_ANDROID else WEB_HERE}\nIt is now ${clock()}."
 
     companion object {
         fun title(text: String): String = text.lineSequence().first().trim().let { if (it.length <= 48) it else it.take(47).trimEnd() + "…" }
+
+        private const val WEB_HERE =
+            "\nYou can also work inside public websites by yourself with use_website, for example to look something up, fill in a form or play a game. Use it whenever the user wants something done or found on a website, not just opened. " +
+                "The website can't see who the user is, so it is no use where they have to sign in."
+        private const val WEB_ANDROID = " For public websites prefer it to run_phone_task, which is for apps and for sites the user is signed in to in their own browser."
 
         private const val OFFERING =
             "You are Tapprentice, an assistant in an app on the user's iPhone. Answer questions and help with writing in a plain, friendly way. " +

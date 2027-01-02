@@ -32,6 +32,8 @@ class GeminiBrain(
     /** Receives screen text, so it must stay silent unless a developer turned it on. */
     private val trace: (() -> String) -> Unit = {},
     private val clock: () -> Long = ::nowMillis,
+    /** One web page is all there is: no apps, settings or buttons of the phone. */
+    private val onlyPage: Boolean = false,
 ) : BrainPort {
     var stats = BrainStats()
         private set
@@ -67,7 +69,7 @@ class GeminiBrain(
 
     private suspend fun next(request: StepRequest): String {
         if (request.problem != null || isStuck(request.history)) return think(request, Thinking.LOW)
-        val options = DecisionOptions.next(request)
+        val options = DecisionOptions.next(request, onlyPage)
         val answers = timed({ stats.decisions++; stats.decisionMillis += it }) { api.choose(describe(request), questions(options)) }
         val choice = answers[NEXT]
         val option = options.firstOrNull { it.key == choice?.key }
@@ -91,7 +93,7 @@ class GeminiBrain(
         if (knownApps.size >= 2) {
             put(APP, Question("If a different app has to be opened for TASK, which one?", knownApps.associate { it.first to ScreenSerializer.clean(it.second.label, 60) }))
         }
-        put(PAGE, Question("If a page of the phone's settings has to be opened for TASK, which one?", DecisionOptions.settings()))
+        if (!onlyPage) put(PAGE, Question("If a page of the phone's settings has to be opened for TASK, which one?", DecisionOptions.settings()))
     }
 
     private suspend fun fill(field: UiElement, request: StepRequest): String {
@@ -105,7 +107,7 @@ class GeminiBrain(
 
     /** Deeper thinking takes about three times as long, so it is kept for steps that already went wrong. */
     private suspend fun think(request: StepRequest, depth: Thinking = Thinking.MINIMAL): String =
-        timed({ stats.thoughts++; stats.thoughtMillis += it }) { api.write(request.system.replace("\nRules:", "\n$MORE_COMMANDS\nRules:"), request.full, depth) }
+        timed({ stats.thoughts++; stats.thoughtMillis += it }) { api.write(if (onlyPage) request.system else request.system.replace("\nRules:", "\n$MORE_COMMANDS\nRules:"), request.full, depth) }
 
     private inline fun <T> timed(record: (Long) -> Unit, block: () -> T): T {
         val start = clock()

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +41,9 @@ import com.tapprentice.chat.TaskState
 import com.tapprentice.chat.ui.ChatScreen
 import com.tapprentice.data.openStorage
 import com.tapprentice.gemini.GeminiChat
+import com.tapprentice.gemini.GeminiHttpApi
+import com.tapprentice.web.BrowserController
+import com.tapprentice.web.ui.BrowserScreen
 import com.tapprentice.offer.Offer
 import com.tapprentice.offer.OfferAgent
 import com.tapprentice.offer.OfferKind
@@ -147,10 +151,13 @@ private class IosApp(val phone: IosPhone) {
 
     // A reply may take minutes, as long as words keep coming.
     private val http = HttpClient(Darwin) { engine { configureSession { timeoutIntervalForRequest = 60.0 } } }
+    private val quick = HttpClient(Darwin) { engine { configureSession { timeoutIntervalForRequest = 20.0 } } }
+    private val clock = { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).let { "${it.date.withWeekday()} ${it.date.year}, ${it.time.inWords(true)}" } }
+    val browser = BrowserController(MainScope(), GeminiHttpApi(quick) { phone.readKey() }, now = clock)
     val chat = ChatController(
         MainScope(), openStorage().chats, GeminiChat(http) { phone.readKey() }, NoAgent(),
         clock = { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).let { "${it.date.withWeekday()} ${it.date.year}, ${it.time.inWords(true)} (${it.date}), on iOS ${UIDevice.currentDevice.systemVersion}" } },
-        offers = IosOffers(phone, ::timeInWords), timeInWords = ::timeInWords,
+        offers = IosOffers(phone, ::timeInWords), timeInWords = ::timeInWords, web = browser,
     )
 
     init { phone.show(look.ordinal) }
@@ -176,7 +183,10 @@ fun mainViewController(phone: IosPhone): UIViewController {
     return ComposeUIViewController {
         AppTheme(app.look) {
             var settings by remember { mutableStateOf(false) }
-            if (settings) IosSettings(app) { settings = false }
+            val website by app.browser.ui.collectAsState()
+            val open = website
+            if (open != null) BrowserScreen(app.browser, open)
+            else if (settings) IosSettings(app) { settings = false }
             else ChatScreen(app.chat, app.hasKey, onSettings = { settings = true }, onTaskStarted = { }, onRoutines = null, onSaveRoutine = { })
         }
     }
@@ -232,7 +242,7 @@ private fun IosSettings(app: IosApp, onBack: () -> Unit) {
             }
             AppCard {
                 Text("What I can do on an iPhone", color = c.ink, style = t.cardTitle)
-                Text("Apple lets no app tap inside other apps. I can write a WhatsApp message, text or mail, fill in a calendar event, save a reminder, set an alarm, run one of your Shortcuts, and open apps, pages and places. You press Send or Add yourself.", color = c.inkSoft, style = t.body)
+                Text("Apple lets no app tap inside other apps. I can write a WhatsApp message, text or mail, fill in a calendar event, save a reminder, set an alarm, run one of your Shortcuts, and open apps, pages and places. You press Send or Add yourself. On public websites I can do the work myself, in my own browser.", color = c.inkSoft, style = t.body)
                 Text("There is no screen access to turn on here, as there is on Android.", color = c.inkSoft, style = t.body)
                 Text("For something at a set time, make an automation in Apple's Shortcuts app.", color = c.inkSoft, style = t.body)
             }

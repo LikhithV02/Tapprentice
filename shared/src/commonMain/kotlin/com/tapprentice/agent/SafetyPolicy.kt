@@ -14,6 +14,8 @@ sealed interface Verdict {
  */
 class SafetyPolicy(
     private val ownPackage: String,
+    /** In a web form a tick or a choice does nothing until the form is sent, and that is asked about. */
+    private val optionsAreFree: Boolean = false,
     /** Packages the user told the agent to stay out of. Asked each time, so a change counts at once, also for a running task. */
     private val restricted: () -> Set<String> = { emptySet() },
 ) {
@@ -55,6 +57,7 @@ class SafetyPolicy(
         if (action is AgentAction.ClearText && target.isSecret) return Verdict.Block("Passwords, PINs and codes are yours to enter.")
         if (action is AgentAction.SetSlider && !TaskIntent.asksForChange(goal)) return Verdict.Confirm("This changes a setting, and you didn't ask for that.")
         if (target.editable) return Verdict.Allow
+        if (PERSON_CHECK.containsMatchIn(target.label)) return Verdict.Block("Showing that you are a person is yours to do.")
         if (PaymentGuard.isPaymentControl(target)) return Verdict.Block("Payments are yours to make.")
         // On a calculator or dialler these only remove digits that were just typed.
         if (screen.isKeypad && target.role == "button" && target.label.lowercase() in KEYPAD_ERASERS) return Verdict.Allow
@@ -65,7 +68,7 @@ class SafetyPolicy(
         val sensitive = sensitiveWord(target)?.takeUnless { it in SETTING_NOUNS && (target.changesOption || isSettingsResult) }
         if (sensitive != null) return Verdict.Confirm("This looks like a \"$sensitive\" action.", sends = SendApproval.isSend(target))
         if (MONEY.containsMatchIn(target.label) && target.role == "button") return Verdict.Confirm("This button shows a price.")
-        if (target.changesOption && !TaskIntent.asksForChange(goal)) return Verdict.Confirm("This changes a setting, and you didn't ask for that.")
+        if (!optionsAreFree && target.changesOption && !TaskIntent.asksForChange(goal)) return Verdict.Confirm("This changes a setting, and you didn't ask for that.")
         if (!target.hasReadableLabel) return Verdict.Confirm("This control has no label, so I can't tell what it does.")
         return Verdict.Allow
     }
@@ -101,7 +104,7 @@ class SafetyPolicy(
     fun offLimits(screen: ScreenSnapshot): String? = when {
         screen.packageName == ownPackage -> "Tapprentice does not operate its own screens."
         screen.packageName in SYSTEM_GATES -> "Permission and install prompts are yours to answer."
-        PaymentGuard.isPaymentApp(screen.packageName, screen.appLabel) -> "Payment, banking and trading apps are off limits for the agent."
+        PaymentGuard.isPaymentApp(screen.packageName, screen.appLabel) || ('.' in screen.appLabel && PaymentGuard.isPaymentSite(screen.packageName)) -> "Payment, banking and trading apps are off limits for the agent."
         isRestricted(screen.packageName) -> "You told me to stay out of ${screen.appLabel}. You can change that in Settings."
         screen.isPaymentPage -> "This looks like a payment page, so it is yours to finish."
         else -> null
@@ -137,6 +140,7 @@ class SafetyPolicy(
         private val SETTING_NOUNS = setOf("dial", "call", "format", "order", "book", "post", "reply", "report")
         private val SEARCH_CLEARERS = setOf("clear", "clear text", "clear search", "clear query", "clear input")
         private val KEYPAD_ERASERS = setOf("clear", "all clear", "clear all", "delete", "backspace")
+        private val PERSON_CHECK = Regex("\\bcaptcha\\b|\\bnot a robot\\b|\\bverify (?:that )?you are (?:a )?human\\b", RegexOption.IGNORE_CASE)
         private val SEARCH = Regex("\\b(search|find|url|address bar|query|filter)\\b")
         private val MONEY = Regex("(₹|\\$|€|£|\\brs\\.? ?|\\binr ?)\\s?\\d", RegexOption.IGNORE_CASE)
     }

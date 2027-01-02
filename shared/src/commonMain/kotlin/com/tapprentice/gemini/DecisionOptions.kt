@@ -33,7 +33,7 @@ object DecisionOptions {
     /** The API allows 255 options in one question. */
     private const val MAX_APPS = 254
 
-    fun next(request: StepRequest): List<Option> = buildList {
+    fun next(request: StepRequest, onlyPage: Boolean = false): List<Option> = buildList {
         val screen = request.screen
         val question = TaskIntent.isQuestion(request.goal)
         val holds = HOLD.containsMatchIn(request.goal.lowercase())
@@ -66,14 +66,14 @@ object DecisionOptions {
             if (request.history.lastOrNull()?.startsWith("Scroll") != true) add(Option("scroll_up", "Scroll back up", Pick.Command("scroll up")))
         }
         add(Option("go_back", "Go back to the previous screen, because the task asks for that or this screen is the wrong place", Pick.Command("back")))
-        add(Option("go_home", "Go to the phone's home screen, because the task asks for that", Pick.Command("home")))
-        if (!question) MOVES.forEach { (key, about, command) -> add(Option(key, about, Pick.Command(command))) }
+        if (!onlyPage) add(Option("go_home", "Go to the phone's home screen, because the task asks for that", Pick.Command("home")))
+        if (!question && !onlyPage) MOVES.forEach { (key, about, command) -> add(Option(key, about, Pick.Command(command))) }
         if (screen.elements.any { it.editable && it.focused && it.value != null }) {
             add(Option("press_enter", "Press the keyboard's Enter key to submit the text already typed", Pick.Command("submit")))
         }
-        add(Option("wait", "Wait, because the screen is still loading", Pick.Command("wait")))
-        add(Option("open_app", "Open a different app that the task needs", Pick.OpenApp))
-        add(Option("open_settings", "Open a page of the phone's settings that the task needs", Pick.OpenSettings))
+        add(Option("wait", if (onlyPage) "Wait, because the page is still loading or it is the other side's turn" else "Wait, because the screen is still loading", Pick.Command("wait")))
+        if (!onlyPage) add(Option("open_app", "Open a different app that the task needs", Pick.OpenApp))
+        if (!onlyPage) add(Option("open_settings", "Open a page of the phone's settings that the task needs", Pick.OpenSettings))
         add(
             Option(
                 "finished",
@@ -84,7 +84,7 @@ object DecisionOptions {
         )
         if (!question) add(Option("finished_with_result", "Finished, and SCREEN shows a result the user asked for, such as a calculated number", Pick.Report))
         add(Option("ask_user", "Ask the user, because several items match equally well or a needed detail is missing", Pick.AskUser))
-        add(Option("something_else", "None of these fits, or the step needs reasoning, a timer or a calendar event", Pick.Think))
+        add(Option("something_else", if (onlyPage) "None of these fits, or the step needs reasoning, such as the best move in a game" else "None of these fits, or the step needs reasoning, a timer or a calendar event", Pick.Think))
     }
 
     /** Lets "the one at the top right" or "the last one" be matched to a control. */

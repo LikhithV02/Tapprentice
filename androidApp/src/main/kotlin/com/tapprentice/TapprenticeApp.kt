@@ -18,6 +18,8 @@ import com.tapprentice.plan.AndroidPlanPhone
 import com.tapprentice.plan.PlanController
 import com.tapprentice.routine.RoutineController
 import com.tapprentice.gemini.GeminiChat
+import com.tapprentice.gemini.GeminiHttpApi
+import com.tapprentice.web.BrowserController
 import com.tapprentice.settings.AgentSettings
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
@@ -38,13 +40,16 @@ class TapprenticeApp : Application() {
     val alarms by lazy { Alarms(this) }
     val plans by lazy { PlanController(scope, storage.plans, { storage.routines.routines().first() }, AndroidPlanPhone(this, session, alarms), onImproved = routines::suggest) }
     val recording by lazy { RecordingSession(this, session) { routines.review(it) } }
+    val browser by lazy {
+        BrowserController(MainScope(), GeminiHttpApi(geminiHttp(longReplies = false), { Log.w("Browser", it) }) { settings.key }, now = { LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)) })
+    }
     val chat by lazy {
         ChatController(
             MainScope(), storage.chats,
             GeminiChat(geminiHttp(longReplies = true), { Log.w("GeminiChat", it) }) { settings.key },
             session,
             clock = { LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)) },
-            routines = routines.routines, onImproved = routines::suggest,
+            routines = routines.routines, onImproved = routines::suggest, web = browser,
         )
     }
 

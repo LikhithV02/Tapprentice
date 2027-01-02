@@ -70,6 +70,7 @@ import com.tapprentice.ui.Mood
 import com.tapprentice.ui.Status
 import com.tapprentice.ui.Tone
 import com.tapprentice.ui.theme.AppTheme
+import com.tapprentice.web.ui.BrowserScreen
 import com.tapprentice.ui.theme.Look
 import com.tapprentice.ui.theme.isDark
 import com.tapprentice.ui.theme.LocalAppColors
@@ -109,7 +110,13 @@ class MainActivity : ComponentActivity() {
                 LifecycleResumeEffect(Unit) { returns++; onPauseOrDispose { } }
                 if (page != Page.CHAT) BackHandler { if (page == Page.PLAN) leavePlan() else page = when (page) { Page.PLANNED -> Page.ROUTINES; Page.APPS -> Page.SETTINGS; else -> Page.CHAT } }
                 val unsaved = draft
+                val website by app.browser.ui.collectAsState()
+                val open = website
                 when {
+                    open != null -> {
+                        BackHandler { app.browser.close() }
+                        BrowserScreen(app.browser, open)
+                    }
                     unsaved != null -> {
                         // Back must not throw a recording away. The screen has its own way out, which asks first.
                         BackHandler { }
