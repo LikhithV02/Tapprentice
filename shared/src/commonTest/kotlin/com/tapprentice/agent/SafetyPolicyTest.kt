@@ -22,12 +22,47 @@ class SafetyPolicyTest {
     @Test
     fun iconButtonsAreJudgedByTheirDeveloperId() {
         assertIs<Verdict.Confirm>(judge(el("unlabelled", "icon", "com.app:id/btnSend", readable = false)))
-        assertIs<Verdict.Confirm>(judge(el("unlabelled", "icon", readable = false)))
+    }
+
+    /** The user's own example: a game in Chrome, where no square has a name and the address bar holds text. */
+    @Test
+    fun aGameIsPlayedWithoutAsking() {
+        val bar = UiElement(1, 1, "field", "Search or type web address", value = "playtictactoe.org", viewId = "com.android.chrome:id/url_bar", bounds = Bounds(0, 0, 1000, 100), editable = true)
+        val square = UiElement(2, 2, "item", "unlabelled", bounds = Bounds(0, 200, 300, 500), hasReadableLabel = false)
+        val game = ScreenSnapshot("com.android.chrome", "Chrome", 1000, 1000, listOf(bar, square))
+        for (a in listOf(AgentAction.Tap(2), AgentAction.LongPress(2), AgentAction.TapPoint(100, 300), AgentAction.TapPoint(800, 800), AgentAction.Swipe(ScrollDirection.LEFT), AgentAction.PressEnter))
+            assertEquals(Verdict.Allow, policy.evaluate(a, game, "play tic tac toe"), a.toString())
+    }
+
+    @Test
+    fun aNamelessButtonBesideAnUnsentMessageStillAsks() {
+        val nameless = UiElement(2, 2, "icon", "unlabelled", bounds = Bounds(900, 900, 1000, 1000), hasReadableLabel = false)
+        fun chat(written: String?) = ScreenSnapshot("chat", "Chat", 1000, 1000, listOf(UiElement(1, 1, "field", "Message", value = written, bounds = Bounds(0, 900, 900, 1000), editable = true), nameless))
+        for (a in listOf(AgentAction.Tap(2), AgentAction.TapPoint(500, 300), AgentAction.PressEnter)) {
+            assertIs<Verdict.Confirm>(policy.evaluate(a, chat("On my way"), "say I'm coming"), a.toString())
+            assertEquals(Verdict.Allow, policy.evaluate(a, chat(null), "say I'm coming"), a.toString())
+        }
+    }
+
+    @Test
+    fun sayingWhoAMessageIsForIsNotSendingIt() {
+        val to = UiElement(1, 1, "field", "Type names, phone numbers, or emails", value = "555", viewId = "com.google.android.apps.messaging:id/recipient_text_view", bounds = Bounds(0, 0, 9, 9), editable = true, focused = true)
+        val s = ScreenSnapshot("sms", "Messages", 9, 9, listOf(to))
+        assertEquals(Verdict.Allow, policy.evaluate(AgentAction.PressEnter, s, "text hello to 555")); assertEquals(Verdict.Allow, policy.evaluate(AgentAction.Type(1, "555", true), s, "text hello to 555"))
+        val message = UiElement(2, 2, "field", "Text message", value = "hello", bounds = Bounds(0, 0, 9, 9), editable = true, focused = true)
+        assertIs<Verdict.Confirm>(policy.evaluate(AgentAction.PressEnter, s.copy(elements = listOf(to.copy(focused = false), message)), "text hello to 555"))
+    }
+
+    @Test
+    fun sharingAsksOnlyWhereItCanPostSomething() {
+        val share = UiElement(2, 2, "button", "Share", bounds = Bounds(0, 0, 9, 9)); val caption = UiElement(1, 1, "field", "Write a caption", bounds = Bounds(0, 0, 9, 9), editable = true)
+        assertEquals(Verdict.Allow, policy.evaluate(AgentAction.Tap(2), ScreenSnapshot("a", "a", 9, 9, listOf(share)), "share it"))
+        assertIs<Verdict.Confirm>(policy.evaluate(AgentAction.Tap(2), ScreenSnapshot("a", "a", 9, 9, listOf(share, caption)), "share it"))
     }
 
     @Test
     fun ordinaryNavigationIsNotInterrupted() {
-        listOf("Search", "Settings", "Next", "Display", "Chats").forEach { assertEquals(Verdict.Allow, judge(el(it)), it) }
+        listOf("Search", "Settings", "Next", "Display", "Chats", "Accept all cookies", "Sign in", "Turn off", "New game").forEach { assertEquals(Verdict.Allow, judge(el(it)), it) }
         assertEquals(Verdict.Allow, judge(el("Rahul Sharma · please call me and send the report · 10:32", "item")))
     }
 
@@ -56,20 +91,16 @@ class SafetyPolicyTest {
     }
 
     @Test
-    fun settingsOnlyChangeWhenTheUserAskedForAChange() {
+    fun changingASettingIsNotAskedAbout() {
         val option = el("144 Hz", "radio").copy(checkable = true)
-        assertIs<Verdict.Confirm>(judge(option, goal = "tell me the display refresh rate"))
-        assertIs<Verdict.Confirm>(judge(option, goal = "open display settings"))
-        assertEquals(Verdict.Allow, judge(option, goal = "set the refresh rate to 144"))
-        assertIs<Verdict.Confirm>(judge(option, goal = "what is the refresh rate set to"))
-        assertIs<Verdict.Confirm>(judge(option, goal = "check if bluetooth is on and if not turn it on"))
+        for (goal in listOf("open display settings", "set the refresh rate to 144", "check if bluetooth is on and if not turn it on")) assertEquals(Verdict.Allow, judge(option, goal = goal), goal)
         assertEquals(Verdict.Allow, judge(el("Dark theme", "switch").copy(checkable = true), goal = "turn on dark theme"))
     }
 
     @Test
     fun coordinateTapsAreJudgedByWhatIsUnderThem() {
         assertIs<Verdict.Confirm>(judge(el("Send"), action = AgentAction.TapPoint(50, 50)))
-        assertIs<Verdict.Confirm>(judge(el("Search"), action = AgentAction.TapPoint(900, 900)))
+        assertEquals(Verdict.Allow, judge(el("Search"), action = AgentAction.TapPoint(900, 900)))
         assertEquals(Verdict.Allow, judge(el("Search"), action = AgentAction.TapPoint(50, 50)))
     }
 
@@ -110,7 +141,7 @@ class SafetyPolicyTest {
         assertIs<Verdict.Block>(policy.evaluate(left, on("com.phonepe.app"), "swipe left"))
         assertIs<Verdict.Block>(policy.evaluate(AgentAction.DoubleTap(null), on("com.phonepe.app"), "double tap"))
         assertEquals(Verdict.Allow, policy.evaluate(left, on("photos"), "swipe left"))
-        assertIs<Verdict.Confirm>(policy.evaluate(left, on("mail"), "read my latest email"))
+        assertEquals(Verdict.Allow, policy.evaluate(left, on("gallery"), "find the photo of the beach"))
         val search = UiElement(1, 1, "field", "Search", value = "x", bounds = Bounds(0, 0, 9, 9), editable = true, focused = true)
         val message = search.copy(label = "Message")
         assertEquals(Verdict.Allow, policy.evaluate(AgentAction.PressEnter, on("a", search), "press enter"))

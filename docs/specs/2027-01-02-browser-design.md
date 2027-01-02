@@ -18,7 +18,6 @@ as on Android reads it and taps, types and scrolls, while you watch. A yellow do
 - Bank, payment and trading sites, and pages that look like a checkout, are not read or touched.
 - Captchas are left to you.
 - Only `https` pages open. Links that start other apps, such as `upi:`, do nothing.
-- Ticking a box or choosing from a list is not asked about, because nothing happens until the form is sent.
 - The page gets no way into the app: no bridge, files, camera or location.
 - It is not signed in anywhere, and does not share logins with Safari or Chrome. What a site stores stays in this browser.
 - "Apps to stay out of" is about apps, not websites.

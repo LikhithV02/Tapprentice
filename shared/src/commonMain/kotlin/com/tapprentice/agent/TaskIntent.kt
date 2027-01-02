@@ -10,8 +10,10 @@ object TaskIntent {
             "mute|unmute|hide|unhide|increase|decrease|lower|raise|reduce|slide|drag|move|use|connect|disconnect|add|put|start|stop|pause|silence|limit|allow|block)\\b"
     )
     private val QUESTION = Regex(
-        "\\b(what|what's|whats|which|who|when|where|why|how|tell me|find out|look up|read|summari[sz]e|explain|describe|check|see if|is|are|does|do i)\\b"
+        "\\b(what|what's|whats|which|who|when|where|why|how|tell me|find out|look up|read|summari[sz]e|explain|describe|check|see if)\\b"
     )
+    /** These ask only at the start: "is it on", but not "the screen is too bright". */
+    private val ASKS = Regex("^(?:is|are|does|did|was|were|(?:do|have|has) (?:i|you|we|they|anyone))\\b")
 
     private val SETTINGS_TOPICS = listOf(
         SettingsPanel.ABOUT to "android version|software version|phone model|model (?:name|number)|which phone",
@@ -52,43 +54,10 @@ object TaskIntent {
         return SETTINGS_TOPICS.filter { it.second.containsMatchIn(g) }.map { it.first }.singleOrNull()
     }
 
-    /**
-     * The user plainly asked for a setting or option to be changed. "What is it set to" and "check if
-     * it is on, if not turn it on" contain both kinds of word, so they count as neither, and changing
-     * something then needs a confirmation.
-     */
-    fun asksForChange(goal: String): Boolean = (changeWords(goal) || TOUCH.containsMatchIn(CommandRouter.normalise(goal))) && !questionWords(goal)
-
     private val WHOLE_SCREEN = Regex("\\b(?:on (?:my|the|this) screen|(?:this|my|the) screen|what am i looking at|(?:summari[sz]e|explain|describe|read) this)\\b")
 
     /** Asks about what is showing right now, so there is nothing to plan or open. */
     fun isAboutThisScreen(goal: String): Boolean = isQuestion(goal) && WHOLE_SCREEN.containsMatchIn(goal.lowercase())
-
-    private val REQUEST = Regex(
-        "^(?:open|launch|start|stop|go|show|find|search|look|play|call|message|send|text|email|write|type|reply|add|create|make|set|turn|switch|" +
-            "change|enable|disable|increase|decrease|raise|lower|mute|unmute|take|scroll|tap|press|close|read|summari[sz]e|explain|describe|tell|" +
-            "check|remind|navigate|book|order|share|delete|remove|save|copy|translate|give|help|use|connect|disconnect|scan|download|" +
-            "return|pull|flick|capture|continue|bring|view|see|get|click|press|hit|select|choose|pick|swipe|long|double|hold|pause|resume|unpause|skip|next|previous|refresh|reload|zoom|clear|submit|enter|" +
-            "like|unlike|follow|unfollow|subscribe|lock|unlock|paste|cut|undo|redo|fast|rewind|dismiss|expand|collapse|drag|slide|move|volume|louder|quieter|" +
-            "hang|answer|accept|decline|reject|join|leave|log|sign|install|update|upload|post|comment|record|minimi[sz]e|exit|back|home|switch|filter|sort|" +
-            "what|what's|whats|which|who|who's|when|where|where's|why|how|is|are|do|does|can|could|will)\\b"
-    )
-    private val CORRECTION = Regex("^(?:wait|no|actually|instead|not|sorry|i meant|i mean|rather|hold on)\\b")
-
-    /**
-     * Speech that is addressed to the agent. The microphone also hears people nearby, and their
-     * conversation must not become a task. Typed text is never filtered.
-     */
-    fun soundsLikeRequest(spoken: String, taskRunning: Boolean): Boolean {
-        val t = CommandRouter.normalise(spoken)
-        if (t.split(' ').size < 2 && !CommandRouter.isStop(t)) return t in ONE_WORD
-        return REQUEST.containsMatchIn(t) || (taskRunning && CORRECTION.containsMatchIn(t))
-    }
-
-    private val ONE_WORD = setOf(
-        "back", "home", "play", "pause", "resume", "next", "previous", "skip", "refresh", "reload", "mute", "unmute", "submit", "enter",
-        "send", "search", "louder", "quieter", "like", "copy", "paste", "undo", "close", "screenshot",
-    )
 
     private val PERCENT = Regex("\\b(\\d{1,3}) ?(?:%|percent|per cent)")
 
@@ -103,10 +72,6 @@ object TaskIntent {
             else -> null
         }
     }
-
-    private val SIDEWAYS = Regex("\\b(?:swipe|slide|flick|next|previous|left|right)\\b")
-
-    fun asksToMoveSideways(goal: String): Boolean = SIDEWAYS.containsMatchIn(goal.lowercase())
 
     private val TOUCH = Regex("^(?:tap|click|press|hit|select|choose|pick|long[- ]press|press and hold|hold|double[- ](?:tap|click))\\b(.*)")
     private val WRITE = Regex("^(?:type|write|enter)\\b(.*)")
@@ -129,5 +94,5 @@ object TaskIntent {
     fun isQuestion(goal: String): Boolean = questionWords(goal) && !changeWords(goal)
 
     private fun changeWords(goal: String) = CHANGE.containsMatchIn(goal.lowercase())
-    private fun questionWords(goal: String) = QUESTION.containsMatchIn(goal.lowercase())
+    private fun questionWords(goal: String) = QUESTION.containsMatchIn(goal.lowercase()) || ASKS.containsMatchIn(CommandRouter.normalise(goal))
 }

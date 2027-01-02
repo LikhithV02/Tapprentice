@@ -11,11 +11,12 @@ sealed interface Verdict {
 /**
  * Decides in Kotlin what the model may do. The model reads untrusted screen text, so nothing it
  * outputs, including its own explanation of a step, can relax these rules.
+ *
+ * It asks only about what is hard to take back: sending, calling, posting, deleting, buying and the like. Being unsure what a
+ * control does is no reason to ask, unless something is written that it might send.
  */
 class SafetyPolicy(
     private val ownPackage: String,
-    /** In a web form a tick or a choice does nothing until the form is sent, and that is asked about. */
-    private val optionsAreFree: Boolean = false,
     /** Packages the user told the agent to stay out of. Asked each time, so a change counts at once, also for a running task. */
     private val restricted: () -> Set<String> = { emptySet() },
 ) {
@@ -31,14 +32,11 @@ class SafetyPolicy(
         offLimits(screen)?.let { return Verdict.Block(it) }
 
         when (action) {
-            // In a mail or chat list a sideways swipe can archive or delete.
-            is AgentAction.Swipe -> return if (action.direction.isSideways && !TaskIntent.asksToMoveSideways(goal)) {
-                Verdict.Confirm("A sideways swipe can remove things in some apps.")
-            } else Verdict.Allow
+            is AgentAction.Swipe -> return Verdict.Allow
             is AgentAction.DoubleTap -> if (action.id == null) return Verdict.Allow
             is AgentAction.PressEnter -> {
                 val field = screen.elements.singleOrNull { it.editable && it.focused }
-                return if (field != null && !field.isSecret && isSearch(field)) Verdict.Allow else Verdict.Confirm("This submits what was typed.")
+                return if (if (field == null) !hasDraft(screen) else !field.isSecret && looksUp(field)) Verdict.Allow else Verdict.Confirm("This submits what was typed.")
             }
             else -> Unit
         }
@@ -46,16 +44,15 @@ class SafetyPolicy(
             is AgentAction.TapPoint -> screen.elementAt(action.x, action.y)
             else -> action.targetId?.let(screen::element)
         }
-        if (target == null) return Verdict.Confirm("I can't tell what is at this spot.")
+        if (target == null) return if (hasDraft(screen)) Verdict.Confirm("I can't tell what is at this spot, and it might send what is written.") else Verdict.Allow
         if (action is AgentAction.Type) {
             if (target.isSecret) {
                 return Verdict.Block("Passwords, PINs and codes are yours to enter.")
             }
-            if (action.submit && !isSearch(target)) return Verdict.Confirm("This submits what was typed.")
+            if (action.submit && !looksUp(target)) return Verdict.Confirm("This submits what was typed.")
             return Verdict.Allow
         }
         if (action is AgentAction.ClearText && target.isSecret) return Verdict.Block("Passwords, PINs and codes are yours to enter.")
-        if (action is AgentAction.SetSlider && !TaskIntent.asksForChange(goal)) return Verdict.Confirm("This changes a setting, and you didn't ask for that.")
         if (target.editable) return Verdict.Allow
         if (PERSON_CHECK.containsMatchIn(target.label)) return Verdict.Block("Showing that you are a person is yours to do.")
         if (PaymentGuard.isPaymentControl(target)) return Verdict.Block("Payments are yours to make.")
@@ -65,16 +62,21 @@ class SafetyPolicy(
         // A result in the search of Android's Settings only opens a page.
         val isSettingsResult = screen.packageName in SETTINGS_SEARCH && target.role == "item"
         // Beside a switch or option these name the setting: "Dial pad tones", "Use 24-hour format".
-        val sensitive = sensitiveWord(target)?.takeUnless { it in SETTING_NOUNS && (target.changesOption || isSettingsResult) }
+        val sensitive = sensitiveWord(target)?.takeUnless { (it in SETTING_NOUNS && (target.changesOption || isSettingsResult)) || (it in OPENS_A_DRAFT && !canWrite(screen)) }
         if (sensitive != null) return Verdict.Confirm("This looks like a \"$sensitive\" action.", sends = SendApproval.isSend(target))
         if (MONEY.containsMatchIn(target.label) && target.role == "button") return Verdict.Confirm("This button shows a price.")
-        if (!optionsAreFree && target.changesOption && !TaskIntent.asksForChange(goal)) return Verdict.Confirm("This changes a setting, and you didn't ask for that.")
-        if (!target.hasReadableLabel) return Verdict.Confirm("This control has no label, so I can't tell what it does.")
+        if (!target.hasReadableLabel && hasDraft(screen)) return Verdict.Confirm("This control has no label, and it might send what is written.")
         return Verdict.Allow
     }
 
     /** True when a yes to the message itself is all this step needs. Payment pages and the like are never such a step. */
     fun isOnlyASend(action: AgentAction, screen: ScreenSnapshot, goal: String): Boolean = (evaluate(action, screen, goal) as? Verdict.Confirm)?.sends == true
+
+    private fun canWrite(screen: ScreenSnapshot) = screen.elements.any { it.editable && !looksUp(it) }
+
+    /** Something is written that a press could send. A browser's address bar always holds text, and is not such a field. */
+    private fun hasDraft(screen: ScreenSnapshot) =
+        screen.elements.any { it.editable && !looksUp(it) && (it.isSecret || !it.value.isNullOrBlank() || !it.fullText.isNullOrBlank()) }
 
     /** The small cross inside a search bar. "Clear" beside anything else may delete something. */
     private fun emptiesSearchBox(e: UiElement, screen: ScreenSnapshot): Boolean {
@@ -83,6 +85,9 @@ class SafetyPolicy(
         val box = row.filter { it.bounds.centerX < e.bounds.centerX }.maxByOrNull { it.bounds.width } ?: return false
         return box.bounds.width > screen.width / 3 && (row + e).any { isSearch(it) }
     }
+
+    /** A search, or the line that says who a message is for. Nothing leaves the phone from either. */
+    private fun looksUp(field: UiElement) = isSearch(field) || RECIPIENT.containsMatchIn(field.words)
 
     /** Pressing Enter in such a field only looks something up. */
     fun isSearch(field: UiElement): Boolean = SEARCH.containsMatchIn(field.words)
@@ -133,15 +138,18 @@ class SafetyPolicy(
             "\\b(send|pay|payment|buy|purchase|order|checkout|check out|book|reserve|subscribe|donate|transfer|withdraw|" +
                 "delete|remove|erase|clear|discard|uninstall|reset|format|factory|" +
                 "post|publish|share|forward|reply|tweet|upload|submit|call|dial|" +
-                "confirm|accept|agree|allow|grant|authorize|authorise|approve|install|enable|disable|turn off|" +
-                "sign out|log out|logout|sign in|log in|block|report|unsubscribe|deactivate)\\b"
+                "confirm|agree|allow|grant|authorize|authorise|approve|install|" +
+                "sign out|log out|logout|block|report|unsubscribe|deactivate)\\b"
         )
         private val SETTINGS_SEARCH = setOf("com.android.settings.intelligence", "com.google.android.settings.intelligence")
-        private val SETTING_NOUNS = setOf("dial", "call", "format", "order", "book", "post", "reply", "report")
+        /** These open a place to write or a list to choose from. Where there is a field already, they may be what sends it. */
+        private val OPENS_A_DRAFT = setOf("share", "forward", "reply")
+        private val SETTING_NOUNS = setOf("dial", "call", "format", "order", "book", "post", "reply", "report", "block", "share", "forward")
         private val SEARCH_CLEARERS = setOf("clear", "clear text", "clear search", "clear query", "clear input")
         private val KEYPAD_ERASERS = setOf("clear", "all clear", "clear all", "delete", "backspace")
         private val PERSON_CHECK = Regex("\\bcaptcha\\b|\\bnot a robot\\b|\\bverify (?:that )?you are (?:a )?human\\b", RegexOption.IGNORE_CASE)
-        private val SEARCH = Regex("\\b(search|find|url|address bar|query|filter)\\b")
+        private val SEARCH = Regex("\\b(search|find|url|address bar|web address|location bar|query|filter)\\b")
+        private val RECIPIENT = Regex("\\brecipients?\\b|\\b(?:type|enter|add) (?:a |an )?(?:contact )?names?\\b.*\\b(?:numbers?|emails?)\\b|\\bcontact name\\b")
         private val MONEY = Regex("(₹|\\$|€|£|\\brs\\.? ?|\\binr ?)\\s?\\d", RegexOption.IGNORE_CASE)
     }
 }

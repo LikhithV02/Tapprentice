@@ -63,7 +63,7 @@ class BrowserController(private val scope: CoroutineScope, private val api: Gemi
                 val screen = WebScreen(view)
                 screen.settle()
                 // No app of ours is a website, so there is no own page to keep away from.
-                val policy = SafetyPolicy(ownPackage = "", optionsAreFree = true)
+                val policy = SafetyPolicy(ownPackage = "")
                 val brain = GeminiBrain(api, policy, apps = { emptyList() }, trace = { log(it()) }, onlyPage = true)
                 brain.startTask()
                 val outcome = AgentLoop(screen, brain, user, policy, maxSteps = MAX_STEPS, now = now, alwaysPlan = true, onlyPage = true).run(TaskContext(goal), AgentMode.ACT)

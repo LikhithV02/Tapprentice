@@ -106,6 +106,8 @@ class StepRunner(private val screen: ScreenPort, private val user: UserPort, pri
             val landed = after.elements.any { it.editable && (it.value?.contains(typed, ignoreCase = true) == true) }
             if (landed) null else "the text did not appear in the field"
         }
+        // A game often draws what happened without saying so. The next picture shows it.
+        action is AgentAction.TapPoint || action.targetId?.let(before::element)?.hasReadableLabel == false -> null
         after.sameStateAs(before) -> "the screen did not change"
         else -> null
     }

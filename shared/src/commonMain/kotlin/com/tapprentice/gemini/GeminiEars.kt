@@ -31,7 +31,6 @@ sealed interface FollowUp {
     data object NewRequest : FollowUp
     /** [request] is the last one as it should have been, to be done again. */
     data class Correction(val request: String) : FollowUp
-    data object NotForAssistant : FollowUp
 }
 
 /**
@@ -86,7 +85,8 @@ class GeminiEars(private val api: GeminiApi, private val trace: (() -> String) -
             val fits = request.isNotEmpty() && request.length <= earlier.request.length + heard.length + MAX_EXTRA
             return if (fits) FollowUp.Correction(request) else FollowUp.NewRequest
         }
-        return if (kind == NOT_FOR_ASSISTANT) FollowUp.NotForAssistant else FollowUp.NewRequest
+        // Whatever else was said goes to the agent. It is not for us to decide that it was not meant for it.
+        return FollowUp.NewRequest
     }
 
     /** Fixed commands and "open" with a name that is installed need no second look. */

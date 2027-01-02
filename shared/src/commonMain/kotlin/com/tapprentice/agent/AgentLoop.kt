@@ -190,11 +190,11 @@ class AgentLoop(
                     return AgentOutcome.Done(direct)
                 }
             }
-            val image = if (useScreenshots && lacksText(current)) screen.screenshot() else null
+            val image = if (useScreenshots && lacksText(current)) picture(current) else null
             val t0 = clock()
             val raw = brain.decide(
                 StepRequest(
-                    system = AgentPrompts.system(mode, useScreenshots, onlyPage),
+                    system = AgentPrompts.system(mode, image != null, onlyPage),
                     full = AgentPrompts.step(task.goal, task.history, current, now(), problem),
                     image = image,
                     kind = StepKind.NEXT,
@@ -229,7 +229,8 @@ class AgentLoop(
             when (action) {
                 is AgentAction.Done -> {
                     if (!TaskIntent.isQuestion(task.goal)) return AgentOutcome.Done(action.message)
-                    val answer = answer(task, mode, current) ?: action.message
+                    // What was read off a picture is not in the text, so it can't be worked out again from that.
+                    val answer = if (image != null) action.message else answer(task, mode, current) ?: action.message
                     // Text in a picture can't be checked this way.
                     val invented = if (image != null) emptyList() else inventedNumbers(answer, current, task.goal)
                     if (invented.isEmpty() && !NOT_SHOWN.containsMatchIn(answer)) return AgentOutcome.Done(answer)
@@ -303,7 +304,7 @@ class AgentLoop(
         val t0 = clock()
         val raw = brain.decide(
             StepRequest(
-                system = if (alreadyShown) AgentPrompts.system(mode, useScreenshots, onlyPage) else AgentPrompts.READER,
+                system = if (alreadyShown) AgentPrompts.system(mode, screenshots = false, onlyPage) else AgentPrompts.READER,
                 full = if (alreadyShown) AgentPrompts.answer(task.goal, current) else AgentPrompts.read(task.goal, current),
                 image = null,
                 kind = if (alreadyShown) StepKind.ANSWER else StepKind.READ,
@@ -318,8 +319,16 @@ class AgentLoop(
             .replace(Regex("^(do:\\s*)?(done|answer:)\\s+", RegexOption.IGNORE_CASE), "").takeIf { it.isNotBlank() }
     }
 
-    /** True for photos, games and maps, where only the toolbar can be read. */
-    private fun lacksText(s: ScreenSnapshot) =
+    /** A picture of [current], or null when something else has come up that must not leave the phone. */
+    private suspend fun picture(current: ScreenSnapshot): ByteArray? {
+        if (policy.offLimits(current) != null) return null
+        val image = screen.screenshot() ?: return null
+        val now = screen.observe() ?: return null
+        return image.takeIf { now.packageName == current.packageName && policy.offLimits(now) == null && now.elements.none { it.isSecret } }
+    }
+
+    /** True for photos, games and maps, where only the toolbar can be read, and where several controls have no name. */
+    private fun lacksText(s: ScreenSnapshot) = s.elements.count { it.id > 0 && !it.hasReadableLabel && it.viewId.isNullOrEmpty() } >= NAMELESS_CONTROLS ||
         !s.isKeypad && s.elements.count { it.hasReadableLabel && !it.scrollable && it.role != "button" && it.role != "icon" } < SPARSE_SCREEN
 
     /** Numbers in an answer that are neither on the screen nor in the question, so must be made up. */
@@ -358,6 +367,7 @@ class AgentLoop(
         private const val MAX_UNANSWERED = 3
         private val NOT_SHOWN = Regex("\\b(not (?:explicitly |directly )?shown|does not (?:explicitly )?(?:show|state|mention|display|say|contain|provide)|doesn't (?:show|say|state))\\b", RegexOption.IGNORE_CASE)
         private const val SPARSE_SCREEN = 4
+        private const val NAMELESS_CONTROLS = 3
         private val EMPTY = ScreenSnapshot("", "", 0, 0, emptyList())
 
         fun describe(action: AgentAction, target: UiElement?): String {

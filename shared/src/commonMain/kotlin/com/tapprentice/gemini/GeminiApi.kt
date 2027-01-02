@@ -45,7 +45,8 @@ class GeminiException(message: String, cause: Throwable? = null) : Exception(mes
 interface GeminiApi {
     /** Answers every question about [input] in one pass. */
     suspend fun choose(input: String, questions: Map<String, Question>): Map<String, Choice>
-    suspend fun write(system: String, input: String, thinking: Thinking): String
+    /** [image] is a JPEG that goes with [input]. */
+    suspend fun write(system: String, input: String, thinking: Thinking, image: ByteArray? = null): String
     /** Answers yes/no and multiple-choice questions about [input] in one pass. */
     suspend fun judge(input: String, yesNo: Map<String, YesNo>, choices: Map<String, Question>): Judgement
     /** The words in a WAV recording, or an empty string when there are none. */
@@ -64,8 +65,8 @@ class GeminiHttpApi(
     override suspend fun choose(input: String, questions: Map<String, Question>): Map<String, Choice> =
         GeminiJson.choices(send("decisions", GeminiJson.decisionRequest(input, questions)))
 
-    override suspend fun write(system: String, input: String, thinking: Thinking): String =
-        GeminiJson.text(send("interactions", GeminiJson.textRequest(system, input, thinking)))
+    override suspend fun write(system: String, input: String, thinking: Thinking, image: ByteArray?): String =
+        GeminiJson.text(send("interactions", GeminiJson.textRequest(system, input, thinking, image)))
 
     override suspend fun judge(input: String, yesNo: Map<String, YesNo>, choices: Map<String, Question>): Judgement =
         send("decisions", GeminiJson.decisionRequest(input, choices, yesNo)).let { Judgement(GeminiJson.likely(it), GeminiJson.choices(it)) }
@@ -145,10 +146,13 @@ object GeminiJson {
         }
     }
 
-    fun textRequest(system: String, input: String, thinking: Thinking): JsonObject = buildJsonObject {
+    fun textRequest(system: String, input: String, thinking: Thinking, image: ByteArray? = null): JsonObject = buildJsonObject {
         put("model", GeminiHttpApi.TEXT_MODEL)
         put("system_instruction", system)
-        put("input", input)
+        if (image == null) put("input", input) else putJsonArray("input") {
+            addJsonObject { put("type", "text"); put("text", input) }
+            addJsonObject { put("type", "image"); put("data", Base64.encode(image)); put("mime_type", "image/jpeg") }
+        }
         // The API keeps requests for up to 55 days unless told not to, and these contain the screen.
         put("store", false)
         putJsonObject("generation_config") { put("thinking_level", thinking.level) }

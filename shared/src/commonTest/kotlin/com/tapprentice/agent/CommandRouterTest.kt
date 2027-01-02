@@ -74,13 +74,9 @@ class CommandRouterTest {
     }
 
     @Test
-    fun nearbyConversationIsNotARequest() {
-        listOf("ah then i didn't marble", "yeah", "i told him we could go tomorrow", "hmm", "the food was great")
-            .forEach { assertFalse(TaskIntent.soundsLikeRequest(it, taskRunning = false), it) }
-        listOf("open display settings", "hey tapprentice what's on my screen", "please turn on dark theme", "stop")
-            .forEach { assertTrue(TaskIntent.soundsLikeRequest(it, taskRunning = false), it) }
-        assertTrue(TaskIntent.soundsLikeRequest("wait change the destination to singapore", taskRunning = true))
-        assertFalse(TaskIntent.soundsLikeRequest("wait for me outside", taskRunning = false))
+    fun aRemarkIsNotAQuestion() {
+        listOf("my eyes hurt, the screen is too bright", "the music is too loud", "these photos are blurry", "do it", "have a look at my photos").forEach { assertFalse(TaskIntent.isQuestion(it), it); assertFalse(TaskIntent.isAboutThisScreen(it), it) }
+        listOf("is bluetooth on", "Can you tell me if wifi is on", "what is on my screen", "are there new messages", "does this phone have NFC").forEach { assertTrue(TaskIntent.isQuestion(it), it) }
     }
 
     @Test
@@ -123,8 +119,6 @@ class CommandRouterTest {
         )
         for ((action, phrases) in expected) for (phrase in phrases) {
             assertEquals(action, router.route(phrase), phrase)
-            assertTrue(TaskIntent.soundsLikeRequest(phrase, taskRunning = false) || phrase == "back button" || phrase == "home screen" ||
-                phrase == "recent apps" || phrase == "flashlight on" || phrase == "scroll", "ignored when spoken: $phrase")
         }
     }
 
@@ -134,8 +128,6 @@ class CommandRouterTest {
         listOf("next", "skip", "like this video", "click on search", "next video", "open the second email", "scroll to the comments", "go back and open wifi",
             "turn off night light", "play lofi music", "click next", "pause my subscription", "back up my photos", "zoom in on delhi", "stop the timer")
             .forEach { assertNull(router.route(it), it) }
-        listOf("click on search", "swipe left", "next video", "skip the ad", "like this video", "select the first one", "follow this person", "hit send", "drag the slider to half")
-            .forEach { assertTrue(TaskIntent.soundsLikeRequest(it, taskRunning = false), it) }
     }
 
     @Test

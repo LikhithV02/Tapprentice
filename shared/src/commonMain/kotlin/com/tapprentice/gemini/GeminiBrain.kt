@@ -4,6 +4,7 @@ import com.tapprentice.agent.BrainPort
 import com.tapprentice.agent.InstalledApp
 import com.tapprentice.agent.SafetyPolicy
 import com.tapprentice.agent.ScreenSerializer
+import com.tapprentice.agent.ScreenSnapshot
 import com.tapprentice.agent.StepKind
 import com.tapprentice.agent.StepRequest
 import com.tapprentice.agent.UiElement
@@ -52,7 +53,7 @@ class GeminiBrain(
 
     override suspend fun decide(request: StepRequest): String {
         // The loop only checks this before touching a screen. Here even reading one would upload it.
-        val private = policy.offLimits(request.screen) ?: SYSTEM_PROMPT.takeIf { request.screen.packageName == "com.android.systemui" }
+        val private = policy.offLimits(request.screen) ?: SYSTEM_PROMPT.takeIf { isSystemPrompt(request.screen) }
         private?.let {
             val why = "$it Its screen was not sent to Gemini."
             trace { ">>> $why" }
@@ -68,6 +69,8 @@ class GeminiBrain(
     }
 
     private suspend fun next(request: StepRequest): String {
+        // The picker reads only text.
+        if (request.image != null) return think(request, Thinking.LOW)
         if (request.problem != null || isStuck(request.history)) return think(request, Thinking.LOW)
         val options = DecisionOptions.next(request, onlyPage)
         val answers = timed({ stats.decisions++; stats.decisionMillis += it }) { api.choose(describe(request), questions(options)) }
@@ -107,12 +110,15 @@ class GeminiBrain(
 
     /** Deeper thinking takes about three times as long, so it is kept for steps that already went wrong. */
     private suspend fun think(request: StepRequest, depth: Thinking = Thinking.MINIMAL): String =
-        timed({ stats.thoughts++; stats.thoughtMillis += it }) { api.write(if (onlyPage) request.system else request.system.replace("\nRules:", "\n$MORE_COMMANDS\nRules:"), request.full, depth) }
+        timed({ stats.thoughts++; stats.thoughtMillis += it }) { api.write(if (onlyPage) request.system else request.system.replace("\nRules:", "\n$MORE_COMMANDS\nRules:"), request.full, depth, request.image) }
 
     private inline fun <T> timed(record: (Long) -> Unit, block: () -> T): T {
         val start = clock()
         try { return block() } finally { record(clock() - start) }
     }
+
+    /** Android also shows its brightness and volume sliders this way, and no unlock request has one. */
+    private fun isSystemPrompt(s: ScreenSnapshot) = s.packageName == "com.android.systemui" && s.elements.none { it.role == "slider" }
 
     /** Two steps in a row that did nothing: picking again from the same list will not help. */
     private fun isStuck(history: List<String>) = history.size >= 2 && history.takeLast(2).all { ", but " in it }

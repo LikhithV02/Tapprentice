@@ -23,7 +23,6 @@ import com.tapprentice.agent.SafetyPolicy
 import com.tapprentice.agent.SendApproval
 import com.tapprentice.agent.SpeechRepair
 import com.tapprentice.agent.TaskContext
-import com.tapprentice.agent.TaskIntent
 import com.tapprentice.agent.UserPort
 import com.tapprentice.chat.PhoneAgent
 import com.tapprentice.chat.TaskReport
@@ -112,8 +111,6 @@ class ScreenAgentSession(
     private var micJob: Job? = null
     private val voice = VoiceListener(context.assets)
     private var micIdleJob: Job? = null
-    /** The user has just tapped the microphone, so the next words are for the agent. */
-    private var justAsked = false
     /** What was said lately, so a name used once is recognised the next time. Forgotten when the session ends. */
     private val recent = ArrayDeque<String>()
     private class LastRequest(val goal: String, val at: Long, var result: String = "Not finished yet")
@@ -326,8 +323,6 @@ class ScreenAgentSession(
         _ui.update { it.copy(heard = corrected) }
     }
 
-    private fun ignored(text: String) = notice("Heard \u201C$text\u201D. Say what to do, like \u201COpen WhatsApp\u201D.")
-
     fun answerConfirmation(allow: Boolean) {
         pendingConfirmation?.complete(allow)
     }
@@ -401,6 +396,7 @@ class ScreenAgentSession(
                         brain = geminiBrain,
                         user = user,
                         policy = policy,
+                        useScreenshots = true,
                         now = { LocalDateTime.now().format(CLOCK) },
                     )
                     outcome = loop.run(task, mode)
@@ -477,7 +473,6 @@ class ScreenAgentSession(
     private fun startListening(source: SpeechSource = MicrophoneSpeech()) {
         if (ScreenAgentService.connected.value?.isUserBusy() == true) return notice("The microphone stays off during calls.")
         if (!canListen()) return notice("Voice needs the microphone permission. Allow it in Tapprentice.")
-        justAsked = !isTaskRunning
         _ui.update { it.copy(listening = true, transcribing = false, notice = null, choices = emptyList()) }
         micJob = scope.launch {
             try {
@@ -569,25 +564,19 @@ class ScreenAgentSession(
         when {
             said.text.isEmpty() -> Unit
             answering || CommandRouter.isStop(said.text) -> submit(said.text)
-            inRoutine -> Unit
+            inRoutine -> submit(said.text) // says that it has to be stopped first
             said.choices.isNotEmpty() && !isTaskRunning -> _ui.update { it.copy(choices = said.choices, heard = said.text, notice = null) }
             // "It's actually Sharan" does not sound like a command, but it is one after a request.
-            relation is FollowUp.Correction -> {
-                justAsked = false
-                redo(relation.request)
-            }
-            relation is FollowUp.NotForAssistant && !justAsked -> if (!isTaskRunning) ignored(said.text)
+            relation is FollowUp.Correction -> redo(relation.request)
             earlier() != null -> {
-                justAsked = false
                 if (isTaskRunning && isDirect(said.text)) replaceWith(TaskContext(said.text)) else carryOut(said.text)
                 _ui.update { it.copy(heard = said.text + misheard) }
             }
-            justAsked || TaskIntent.soundsLikeRequest(said.text, isTaskRunning) -> {
-                justAsked = false
+            // All that is said while the microphone is on goes to the agent, however it is put.
+            else -> {
                 submit(said.text)
                 _ui.update { it.copy(heard = said.text + misheard) }
             }
-            !isTaskRunning -> ignored(said.text)
         }
         if (!isTaskRunning) closeMicWhenIdle()
     }

@@ -34,7 +34,7 @@ class WebScreenTest {
     private fun item(i: Int, kind: String, label: String, more: String = "") = """{"i":$i,"k":"$kind","l":"$label","d":"","x":0,"y":${i * 50},"r":300,"b":${i * 50 + 40}$more}"""
     private fun json(url: String, vararg items: String) = """{"url":"$url","title":"T","w":390,"h":700,"up":false,"down":true,"items":[${items.joinToString(",")}]}"""
     private fun read(url: String, vararg items: String) = WebScreen(Page()).read(json(url, *items))
-    private val policy = SafetyPolicy("", optionsAreFree = true)
+    private val policy = SafetyPolicy("")
     private fun judge(s: ScreenSnapshot, label: String) = policy.evaluate(AgentAction.Tap(s.elements.first { it.label == label }.id), s, "do it")
 
     @Test

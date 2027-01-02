@@ -22,7 +22,7 @@ class GeminiBrainTest {
         override suspend fun choose(input: String, questions: Map<String, Question>): Map<String, Choice> {
             inputs += input; this.questions += questions; return pick
         }
-        override suspend fun write(system: String, input: String, thinking: Thinking): String {
+        override suspend fun write(system: String, input: String, thinking: Thinking, image: ByteArray?): String {
             written += input to thinking; return text
         }
         override suspend fun connect() = Unit
@@ -89,6 +89,12 @@ class GeminiBrainTest {
         assertEquals(Thinking.LOW, stuck.written.single().second)
         val corrected = FakeApi(sure("tap_001"), "do: back")
         assertEquals("do: back", decide(corrected, request(el(1, "A"), problem = "there is no #9")))
+    }
+
+    @Test
+    fun theBrightnessSliderIsNotAnUnlockRequest() {
+        val api = FakeApi(text = "do: slide #1 30")
+        assertEquals("do: slide #1 30", decide(api, request(el(1, "Display brightness", "slider"), pkg = "com.android.systemui")))
     }
 
     @Test
@@ -227,6 +233,13 @@ class GeminiBrainTest {
         assertEquals(mapOf("sense" to 0.98), GeminiJson.likely(GeminiJson.parse("""{"answers":{"sense":{"type":"noul","noul":0.98,"confidence":0.98}}}""")))
     }
 
+    @Test
+    fun aPictureGoesAlongWithTheWords() {
+        val input = GeminiJson.textRequest("s", "what is this", Thinking.LOW, byteArrayOf(1, 2, 3))["input"].toString()
+        assertEquals("""[{"type":"text","text":"what is this"},{"type":"image","data":"AQID","mime_type":"image/jpeg"}]""", input)
+        assertEquals("\"x\"", GeminiJson.textRequest("s", "x", Thinking.LOW)["input"].toString())
+    }
+
     private fun follow(kind: String, fixed: String = "", heard: String = "it is actually Sharan Nair") = runBlocking {
         GeminiEars(FakeApi(mapOf("kind" to Choice(kind, 0.8)), fixed)).followUp(heard, spokenTo, Earlier("search for charan nair", "Done."))
     }
@@ -235,7 +248,7 @@ class GeminiBrainTest {
     fun aCorrectionRedoesTheLastRequest() {
         assertEquals(FollowUp.Correction("search for Sharan Nair"), follow("correction", "search for Sharan Nair"))
         assertEquals(FollowUp.NewRequest, follow("new_request"))
-        assertEquals(FollowUp.NotForAssistant, follow("not_for_assistant"))
+        assertEquals(FollowUp.NewRequest, follow("not_for_assistant"))
         assertEquals(FollowUp.NewRequest, follow("correction", "search for Sharan Nair ".repeat(9)))
     }
 

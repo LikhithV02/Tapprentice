@@ -184,8 +184,8 @@ class MainActivity : ComponentActivity() {
             }
             Text(
                 "Ask for something to be done on your phone, by voice or text. Your chats go to Google's Gemini with your own key. While a session is on, so do your requests, what the microphone hears, " +
-                    "the text on your screen and the names of your apps. With a free key, " +
-                    "Google may use them to improve its products. Messages you approve with Start are sent without asking again. You are asked before anything else is sent, deleted, posted or called. Payments are always yours to make.",
+                    "the text on your screen and the names of your apps. Where text can't say what is there, as in a game or a photo, a picture of the screen goes too. With a free key, " +
+                    "Google may use them to improve its products. Messages you approve with Start are sent without asking again. You are asked only before something critical, such as sending, deleting, posting, calling or ordering. Payments are always yours to make.",
                 color = c.inkSoft, style = t.body,
             )
 

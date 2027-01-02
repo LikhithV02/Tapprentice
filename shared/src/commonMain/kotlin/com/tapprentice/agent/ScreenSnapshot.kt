@@ -134,6 +134,7 @@ data class ScreenSnapshot(
 
 /** Turns an accessibility tree into a short list a small on-device model can read cheaply. */
 object ScreenSerializer {
+    private const val NAMELESS = "unlabelled"
     private const val MAX_LABEL = 120
     private const val MAX_MERGED = 160
     private const val MAX_ROW = 80
@@ -155,7 +156,11 @@ object ScreenSerializer {
         var chars = 0
         val kept = mutableListOf<UiElement>()
         for (e in out) {
-            val numbered = if (e.id > 0) e.copy(id = nextId) else e
+            var numbered = if (e.id > 0) e.copy(id = nextId) else e
+            // Told apart by where they are, in the same measure as a picture of the screen: 0 to 1000 across and down.
+            if (e.id > 0 && e.label == NAMELESS && width > 0 && height > 0) {
+                numbered = numbered.copy(label = "$NAMELESS at ${e.bounds.centerX * 1000 / width} ${e.bounds.centerY * 1000 / height}")
+            }
             chars += describe(numbered).length + 1
             if (kept.size >= maxElements || chars > maxChars) break
             if (numbered.id > 0) nextId++
@@ -213,7 +218,7 @@ object ScreenSerializer {
             // When the text is too long to be a label, leave it to be listed separately so nothing is lost.
             childrenConsumed = fits && !node.scrollable && !node.editable
             // Many apps ask for an OTP in a plain field. Its content is treated like a password.
-            val label = readable.ifEmpty { clean(fromId, MAX_LABEL) }.ifEmpty { "unlabelled" }
+            val label = readable.ifEmpty { clean(fromId, MAX_LABEL) }.ifEmpty { NAMELESS }
             val secret = node.password || (node.editable && SECRET.containsMatchIn(plainWords(label, node.viewId)))
             out += UiElement(
                 id = 1,

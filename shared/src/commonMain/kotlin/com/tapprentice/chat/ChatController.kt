@@ -209,6 +209,7 @@ class ChatController(
                 "Keep replies short unless asked for more. Light Markdown is fine: bold, lists, headings and code.\n" +
                 "When the user wants something done on the phone or wants to know what an app shows, call ${ChatJson.TOOL}. " +
                 "Never claim something was done on the phone unless a result says so. Ask first when a needed detail is missing, such as which contact. " +
+                "The agent can use any app on the phone the way a person would, games included. Never turn down a task or say it can't be done because it is unusual or sounds difficult: propose it, and let the agent try. " +
                 "Propose one task at a time. Do not call it for things you can answer yourself. " +
                 "If one of the user's own routines does what they ask, propose it with ${ChatJson.ROUTINE_TOOL} instead, and ask for any value they have not given.\n" +
                 "The agent can't use payment, banking or trading apps, pay, or enter passwords, PINs or codes. Tell the user those are theirs to do. " +

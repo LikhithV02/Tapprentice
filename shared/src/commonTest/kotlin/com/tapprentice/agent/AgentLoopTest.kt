@@ -5,6 +5,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -24,7 +25,8 @@ class AgentLoopTest {
         var onObserve: FakePhone.(Int) -> Unit = {}
         private var looks = 0
         override suspend fun observe(): ScreenSnapshot? { onObserve(++looks); return now }
-        override suspend fun screenshot(): ByteArray? = null
+        var picture: ByteArray? = null
+        override suspend fun screenshot(): ByteArray? = picture
         override suspend fun settle() = Unit
         override fun highlight(element: UiElement?) { highlighted += element }
         override fun apps() = listOf(InstalledApp("WhatsApp", "wa"))
@@ -47,7 +49,9 @@ class AgentLoopTest {
     private class Script(vararg replies: String) : BrainPort {
         private val queue = ArrayDeque(replies.toList())
         val prompts = mutableListOf<String>()
+        val pictures = mutableListOf<Boolean>()
         override suspend fun decide(request: StepRequest): String {
+            pictures += request.image != null
             prompts += request.full
             return queue.removeFirstOrNull() ?: """{"a":"done","text":"end of script"}"""
         }
@@ -55,6 +59,35 @@ class AgentLoopTest {
 
     private fun run(phone: FakePhone, brain: BrainPort, user: FakeUser = FakeUser(), goal: String = "do it", mode: AgentMode = AgentMode.ACT, task: TaskContext = TaskContext(goal)) =
         runBlocking { AgentLoop(phone, brain, user, SafetyPolicy("own"), guidePollMillis = 1, guideTimeoutMillis = 200).run(task, mode) }
+
+    private fun look(phone: FakePhone, brain: BrainPort, user: FakeUser = FakeUser()) =
+        runBlocking { AgentLoop(phone, brain, user, SafetyPolicy("own"), useScreenshots = true).run(TaskContext("play a game"), AgentMode.ACT) }
+
+    @Test
+    fun aGameIsPlayedByLookingAndNeverAsks() {
+        val words = (1..6).map { el(it, "Text $it", "item") }
+        val board = (0..8).map { UiElement(10 + it, 10 + it, "item", "unlabelled at $it 0", bounds = Bounds(it * 100, 0, it * 100 + 100, 100), hasReadableLabel = false) }
+        val phone = FakePhone(screen(*(words + board).toTypedArray())).also { it.picture = byteArrayOf(1) }; val user = FakeUser(); val brain = Script("do: tap #10", "do: tap #14", "do: tap #18", "do: tap #11", "do: done You won")
+        assertEquals(AgentOutcome.Done("You won"), look(phone, brain, user))
+        assertEquals(listOf(10, 14, 18, 11).map<Int, AgentAction> { AgentAction.Tap(it) }, phone.performed)
+        assertTrue(user.confirmations.isEmpty()); assertTrue(brain.pictures.all { it })
+        // Its taps leave no trace in the text, which must not count as having failed.
+        assertFalse("did not change" in brain.prompts.last())
+    }
+
+    @Test
+    fun aPictureIsOnlyTakenWhereTextIsNotEnoughAndNothingIsPrivate() {
+        fun pictured(s: ScreenSnapshot, then: ScreenSnapshot? = null): Boolean {
+            val phone = FakePhone(s).also { it.picture = byteArrayOf(1) }; if (then != null) phone.onObserve = { n -> if (n > 1) now = then }
+            return Script("do: done ok").also { look(phone, it) }.pictures.first()
+        }
+        val sparse = screen(el(1, "Menu"))
+        assertTrue(pictured(sparse))
+        assertFalse(pictured(screen(*(1..6).map { el(it, "Row $it", "item") }.toTypedArray())))
+        assertFalse(pictured(screen(el(1, "Menu"), pkg = "com.phonepe.app")))
+        assertFalse(pictured(sparse, then = screen(el(1, "Menu"), pkg = "com.phonepe.app")))
+        assertFalse(pictured(screen(el(1, "Password", "field").copy(editable = true, password = true))))
+    }
 
     @Test
     fun simpleCommandsNeverCallTheModel() {
