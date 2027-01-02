@@ -27,7 +27,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
@@ -76,14 +78,16 @@ import com.tapprentice.ui.StepMark
 import com.tapprentice.ui.Steps
 import com.tapprentice.ui.TextAction
 import com.tapprentice.ui.Tone
+import com.tapprentice.ui.theme.Ink
 import com.tapprentice.ui.theme.LocalAppColors
 import com.tapprentice.ui.theme.LocalAppType
 import kotlinx.coroutines.launch
 
-/** [onRoutines] is null where there are none. [onTaskStarted] should move the app out of the way, because the agent never works on its own screen. */
+/** [onRoutines] is null where there are none, and so is [voice]. [onTaskStarted] should move the app out of the way, because the agent never works on its own screen. */
 @Composable
 fun ChatScreen(
     controller: ChatController, hasKey: Boolean, onSettings: () -> Unit, onTaskStarted: () -> Unit, onRoutines: (() -> Unit)?, onSaveRoutine: (List<SavedStep>) -> Unit,
+    voice: VoiceButtons? = null,
 ) {
     val c = LocalAppColors.current
     val t = LocalAppType.current
@@ -116,8 +120,9 @@ fun ChatScreen(
                 onStart = { if (controller.startTask(it) && it.offer == null) onTaskStarted() }, onCancel = controller::cancelTask, onSettings = onSettings, onSaveRoutine = onSaveRoutine, onRoutines = onRoutines,
             )
             ui.error?.let { Careful(it, NOTICE, if (ui.canRetry) "Try again" else "OK", if (ui.canRetry) controller::retry else controller::dismissError) }
+            voice?.problem?.let { p -> Careful(p.text, NOTICE, if (p.inSettings) "Open Settings" else "OK") { voice.onProblemSeen(); if (p.inSettings) onSettings() } }
             if (!hasKey) Careful("Add your Gemini API key to start.", NOTICE, "Add key", onSettings)
-            Composer(replying = ui.replyingTo != null, enabled = hasKey, onSend = controller::send, onStop = controller::stopReply)
+            Composer(replying = ui.replyingTo != null, enabled = hasKey, onSend = controller::send, onStop = controller::stopReply, voice = voice)
         }
     }
 }
@@ -204,24 +209,32 @@ private fun TaskCard(m: Message, phoneReady: Boolean, onStart: (Message) -> Unit
 }
 
 @Composable
-private fun Composer(replying: Boolean, enabled: Boolean, onSend: (String) -> Boolean, onStop: () -> Unit) {
+private fun Composer(replying: Boolean, enabled: Boolean, onSend: (String) -> Boolean, onStop: () -> Unit, voice: VoiceButtons?) {
     val c = LocalAppColors.current
     val t = LocalAppType.current
     var text by rememberSaveable { mutableStateOf("") }
     val ready = enabled && text.isNotBlank()
+    val hearing = voice?.hearing ?: Hearing.OFF
     Row(
         Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(12.dp).clip(CardShape).background(c.card)
             .border(1.dp, c.line, CardShape).padding(start = 16.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
-            if (text.isEmpty()) Text("Ask, or say what to do", color = c.inkSoft, style = t.body)
+            if (text.isEmpty()) Text(
+                when (hearing) { Hearing.OFF -> "Ask, or say what to do"; Hearing.LISTENING -> "Listening…"; Hearing.WORKING -> "Working out what you said…" }, color = c.inkSoft, style = t.body,
+            )
             BasicTextField(
                 text, { text = it }, enabled = enabled, maxLines = 6, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Message" },
                 textStyle = t.body.copy(color = c.ink), cursorBrush = SolidColor(c.action),
             )
         }
         if (replying) IconAction(Icons.Rounded.Stop, "Stop reply", tint = c.stop, fill = c.sunken, onClick = onStop)
+        else if (voice != null && text.isBlank()) {
+            val on = hearing != Hearing.OFF
+            IconAction(Icons.Rounded.Mic, if (on) "Stop listening" else "Speak", Modifier.padding(end = 4.dp), tint = if (on) Ink else if (enabled) c.action else c.inkSoft, fill = if (on) c.chalk else Color.Transparent, enabled = enabled, onClick = voice.onMic)
+            IconAction(Icons.Rounded.GraphicEq, "Start voice session", tint = if (enabled) c.onAction else c.inkSoft, fill = if (enabled) c.action else c.sunken, enabled = enabled, onClick = voice.onSession)
+        }
         else IconAction(Icons.Rounded.ArrowUpward, "Send", tint = if (ready) c.onAction else c.inkSoft, fill = if (ready) c.action else c.sunken, enabled = ready) { if (onSend(text)) text = "" }
     }
 }

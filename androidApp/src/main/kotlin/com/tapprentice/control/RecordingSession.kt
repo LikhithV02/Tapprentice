@@ -17,6 +17,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -27,7 +30,10 @@ class RecordingSession(private val context: Context, private val agent: ScreenAg
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val policy = SafetyPolicy(context.packageName) { agent.settings.restricted }
     private val turn = Mutex()
+    private val _active = MutableStateFlow(false)
+    val active: StateFlow<Boolean> = _active.asStateFlow()
     private var recorder: Recorder? = null
+        set(value) { field = value; _active.value = value != null }
     private var layer: TouchLayer? = null
     private var reading: Deferred<ScreenSnapshot?>? = null
     private var watching: Job? = null

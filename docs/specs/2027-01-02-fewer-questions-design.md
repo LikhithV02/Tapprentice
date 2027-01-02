@@ -41,3 +41,7 @@ On an Android 15 emulator, with real Gemini:
 | A game on playtictactoe.org in Chrome | Asked at each move (on a phone) | Played to the end, no questions |
 | "My eyes hurt, the screen is too bright", spoken | Dropped | Reaches the agent |
 | Text a number in Messages | | One question, at Send |
+
+Some apps hide controls from assistants. On Zomato's search page Android gave one line of text, and the search box was missing. When a screen has hardly
+anything to use, several nameless controls, or a keyboard but no field, the agent reads it again with the hidden parts included. If that shows more, it
+keeps reading that app this way until Tapprentice restarts. Other apps are read as before.

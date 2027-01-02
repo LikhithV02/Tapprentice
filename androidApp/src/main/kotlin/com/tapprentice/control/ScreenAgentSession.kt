@@ -127,7 +127,6 @@ class ScreenAgentSession(
     /** The task that chat is waiting for. It stays the same task when the user corrects it from the panel. */
     private class ChatTask(val task: TaskContext, val onEnd: (TaskReport) -> Unit)
     private var forChat: ChatTask? = null
-    private var openedByChat = false
     override val ready: StateFlow<Boolean> = ScreenAgentService.connected.map { it != null }.stateIn(scope, SharingStarted.Eagerly, false)
 
     val isBusy: Boolean get() = isTaskRunning
@@ -145,6 +144,24 @@ class ScreenAgentSession(
         service.showOverlay()
         scope.launch(Dispatchers.Default) { service.apps() } // reads the app names before the first command needs them
         connect(quiet = !needsGemini)
+        return true
+    }
+
+    /** How long the microphone waits for words before it closes. */
+    private var micWait = MIC_IDLE_MILLIS
+    /** Opened from the floating button, so with nothing said it becomes that button again. */
+    private var fromButton = false
+    /** The keyboard is open in the panel. */
+    var typing = false
+
+    /** Voice without chat: the panel opens and listens at once. Returns false without screen access. */
+    fun startTalking(fromButton: Boolean): Boolean {
+        if (isTaskRunning) return true // its panel is there already, with its own microphone
+        endSession()
+        if (!startSession(settings.mode.value)) return false
+        this.fromButton = fromButton
+        micWait = if (fromButton) MIC_IDLE_MILLIS else MIC_SESSION_MILLIS
+        startListening()
         return true
     }
 
@@ -211,7 +228,6 @@ class ScreenAgentSession(
         if (context.app.recording.isActive) return "Finish the recording first."
         if (!_ui.value.active) {
             if (!startSession(AgentMode.ACT, needsGemini, fromBackground)) return "Turn on screen access for Tapprentice first."
-            openedByChat = true
         }
         _ui.update { it.copy(mode = AgentMode.ACT) }
         forChat = ChatTask(task, onEnd)
@@ -225,9 +241,9 @@ class ScreenAgentSession(
         return null
     }
 
-    /** Back in the app after a task from chat: the result is in the conversation, and the panel would only cover it. */
+    /** Back in the app, chat and its own microphone take over, and the panel would only cover them. */
     fun onAppOpened() {
-        if (openedByChat && !isTaskRunning) endSession()
+        if (!isTaskRunning) endSession()
     }
 
     private fun tellChat(state: TaskState, message: String, only: TaskContext? = forChat?.task, improved: Routine? = null) {
@@ -241,7 +257,8 @@ class ScreenAgentSession(
     fun endSession() {
         if (!_ui.value.active) return
         tellChat(TaskState.STOPPED, "The session was ended.")
-        openedByChat = false
+        fromButton = false
+        micWait = MIC_IDLE_MILLIS
         switchJob?.cancel()
         warmUpJob?.cancel()
         taskJob?.cancel()
@@ -253,11 +270,6 @@ class ScreenAgentSession(
         last = null
         followUpJob?.cancel()
         _ui.value = SessionUi()
-    }
-
-    fun setMode(mode: AgentMode) {
-        if (isTaskRunning || _ui.value.mode == mode) return
-        _ui.update { it.copy(mode = mode) }
     }
 
     fun dismissResult() = _ui.update { if (it.state.isRunning) it else it.copy(state = AgentState.Idle, steps = emptyList(), notice = null) }
@@ -585,9 +597,12 @@ class ScreenAgentSession(
     private fun closeMicWhenIdle() {
         micIdleJob?.cancel()
         micIdleJob = scope.launch {
-            delay(MIC_IDLE_MILLIS)
+            delay(micWait)
             _ui.first { !it.transcribing }
-            if (!isTaskRunning) stopListening()
+            if (isTaskRunning) return@launch
+            stopListening()
+            val now = _ui.value
+            if (fromButton && !typing && now.state == AgentState.Idle && now.notice == null && now.choices.isEmpty()) endSession()
         }
     }
 
@@ -610,6 +625,7 @@ class ScreenAgentSession(
         const val RESULT_MILLIS = 4_000L
         const val NO_ANSWER_MILLIS = 2 * 60_000L
         const val MIC_IDLE_MILLIS = 8_000L
+        const val MIC_SESSION_MILLIS = 60_000L
         val SPOKEN_YES = setOf("yes", "yeah", "yep", "ok", "okay", "allow", "do it", "send it", "go ahead", "confirm")
         val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd'T'HH:mm", Locale.ENGLISH)
     }

@@ -35,7 +35,14 @@ class ScreenAgentForegroundService : Service() {
             NotificationChannel(CHANNEL, "Screen agent", NotificationManager.IMPORTANCE_LOW)
         )
         try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(this), type)
+            try {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(this), type)
+            } catch (e: SecurityException) {
+                // From the floating button Android may refuse the microphone here. Screen access allows it by itself.
+                if (!mic) throw e
+                Log.w("ScreenAgentFg", "In the foreground without the microphone: ${e.message}")
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(this), if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+            }
         } catch (e: Exception) {
             Log.e("ScreenAgentFg", "Could not run in the foreground", e)
             session.endSession()

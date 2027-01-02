@@ -1,9 +1,13 @@
 package com.tapprentice.control
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Path
@@ -28,6 +32,7 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.core.content.ContextCompat
 import com.tapprentice.app
 import com.tapprentice.agent.ActionResult
 import com.tapprentice.agent.AgentAction
@@ -44,6 +49,11 @@ import com.tapprentice.agent.SettingsPanel
 import com.tapprentice.agent.UiElement
 import com.tapprentice.agent.UiNode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,6 +74,19 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
 
     private val session by lazy { app.session }
     private lateinit var overlay: AgentOverlay
+    private lateinit var button: FloatingButton
+    private val scope = MainScope()
+    /** Locked, or with the screen off. */
+    private val locked = MutableStateFlow(false)
+    private val lockWatch = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            locked.value = when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> true
+                Intent.ACTION_USER_PRESENT -> false
+                else -> getSystemService(KeyguardManager::class.java).isKeyguardLocked
+            }
+        }
+    }
 
     @Volatile private var lastEventAt = 0L
     private var liveNodes: List<AccessibilityNodeInfo> = emptyList()
@@ -71,12 +94,24 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
 
     override fun onServiceConnected() {
         overlay = AgentOverlay(this, session)
+        button = FloatingButton(this, app.settings.buttonPlace, onPlaced = { app.settings.buttonPlace = it }) { session.startTalking(fromButton = true) }
         _connected.value = this
+        locked.value = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val changes = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }
+        // These come from the system's interface, which counts as another app, and nobody else may send them.
+        ContextCompat.registerReceiver(this, lockWatch, changes, ContextCompat.RECEIVER_EXPORTED)
+        scope.launch {
+            // Not where the panel, the recorder or Tapprentice itself is, and not for whoever picks up a locked phone.
+            combine(app.settings.button, session.ui, app.recording.active, app.inFront, locked) { on, ui, recording, inFront, locked ->
+                on && !ui.active && ui.comingUp == null && !recording && !inFront && !locked
+            }.distinctUntilChanged().collect { if (it) button.show() else button.hide() }
+        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.packageName != packageName) lastEventAt = SystemClock.uptimeMillis()
         app.recording.onEvent(event)
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED && ::button.isInitialized) button.settle()
     }
 
     override fun onInterrupt() = session.stopTask()
@@ -97,6 +132,9 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
         session.endSession()
         app.recording.stop()
         overlay.hide()
+        scope.cancel()
+        button.hide()
+        runCatching { unregisterReceiver(lockWatch) }
         liveNodes = emptyList()
     }
 
@@ -110,18 +148,51 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
 
     override suspend fun observe(): ScreenSnapshot? = withContext(Dispatchers.Default) {
         if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) return@withContext unreadable("the phone is locked")
+        val front = appRoot()?.packageName?.toString()
+        readHidden(front != null && front in hiding)
+        val seen = read()
+        if (seen == null || front == null || front in hiding || !looksHidden(seen)) return@withContext seen
+        // Some apps, like Zomato, hide parts from assistants, even the search box. Look once more with those included.
+        readHidden(true)
+        val all = read()
+        if (all != null && usable(all) > usable(seen)) {
+            hiding += front
+            Log.i(TAG, "Reading hidden parts of $front: ${usable(seen)} -> ${usable(all)} controls")
+            return@withContext all
+        }
+        readHidden(false)
+        read()
+    }
+
+    /** Apps where the normal view leaves out what is needed. */
+    private val hiding: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    private fun usable(s: ScreenSnapshot) = s.elements.count { it.id > 0 && !it.scrollable && it.hasReadableLabel } + if (s.elements.any { it.editable }) 1 else 0
+
+    /** Hardly anything to use, many controls without a name, or a keyboard without a field. */
+    private fun looksHidden(s: ScreenSnapshot) = usable(s) < FEW_CONTROLS || s.elements.count { it.id > 0 && !it.hasReadableLabel } >= FEW_CONTROLS ||
+        (keyboard() != null && s.elements.none { it.editable })
+
+    private fun readHidden(on: Boolean) {
+        val info = serviceInfo ?: return
+        val flag = AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+        val flags = if (on) info.flags or flag else info.flags and flag.inv()
+        if (flags != info.flags) serviceInfo = info.apply { this.flags = flags }
+    }
+
+    private fun read(): ScreenSnapshot? {
         // Android caches views per service. Never plan from a stale copy.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) clearCache()
-        val root = appRoot() ?: return@withContext unreadable("the front app did not share its content")
+        val root = appRoot() ?: return unreadable("the front app did not share its content")
         val nodes = ArrayList<AccessibilityNodeInfo>(256)
-        val front = copy(root, nodes, 0) ?: return@withContext null
+        val front = copy(root, nodes, 0) ?: return null
         val panes = otherPanes(root).mapNotNull { copy(it, nodes, 0) }
         val tree = if (panes.isEmpty()) front else UiNode(handle = -1, bounds = front.bounds, children = (panes + front).sortedBy { it.bounds.left })
         val pkg = root.packageName?.toString().orEmpty()
         val size = screenSize()
         val id = ++captureId
         liveNodes = nodes
-        ScreenSerializer.snapshot(tree, pkg, labelOf(pkg), size.first, size.second, id, maxElements = 150, maxChars = 10_000)
+        return ScreenSerializer.snapshot(tree, pkg, labelOf(pkg), size.first, size.second, id, maxElements = 150, maxChars = 10_000)
     }
 
     private fun unreadable(why: String): ScreenSnapshot? {
@@ -241,6 +312,7 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
         super.onConfigurationChanged(newConfig)
         labels.clear() // the language may have changed
         app.recording.onTurned()
+        if (::button.isInitialized) button.settle()
     }
 
     override fun apps(): List<InstalledApp> {
@@ -563,6 +635,7 @@ class ScreenAgentService : AccessibilityService(), ScreenPort {
         private val UNSUPPORTED = ActionResult(false, "this Android version can't do that")
         private const val MAX_END_SCROLLS = 15
         private const val MAX_NODES = 1500
+        private const val FEW_CONTROLS = 3
         private const val MAX_DEPTH = 60
         private const val MAX_IMAGE_EDGE = 1024
         private const val MIN_SETTLE = 350L

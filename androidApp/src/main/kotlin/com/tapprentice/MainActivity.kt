@@ -54,8 +54,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import com.tapprentice.agent.AgentMode
 import com.tapprentice.chat.ui.ChatScreen
+import com.tapprentice.chat.ui.Hearing
+import com.tapprentice.chat.ui.VoiceButtons
 import com.tapprentice.control.ScreenAgentService
 import com.tapprentice.plan.ui.PlanEditor
 import com.tapprentice.plan.ui.PlannedScreen
@@ -75,6 +79,8 @@ import com.tapprentice.ui.theme.Look
 import com.tapprentice.ui.theme.isDark
 import com.tapprentice.ui.theme.LocalAppColors
 import com.tapprentice.ui.theme.LocalAppType
+import com.tapprentice.voice.Dictation
+import kotlinx.coroutines.launch
 
 private enum class Page { CHAT, SETTINGS, ROUTINES, PLANNED, PLAN, APPS }
 
@@ -112,6 +118,8 @@ class MainActivity : ComponentActivity() {
                 val unsaved = draft
                 val website by app.browser.ui.collectAsState()
                 val open = website
+                val hearing by app.dictation.hearing.collectAsState()
+                val trouble by app.dictation.problem.collectAsState()
                 when {
                     open != null -> {
                         BackHandler { app.browser.close() }
@@ -141,6 +149,11 @@ class MainActivity : ComponentActivity() {
                     else -> ChatScreen(
                         app.chat, hasKey = settings.key != null, onSettings = { page = Page.SETTINGS }, onTaskStarted = { moveTaskToBack(true) },
                         onRoutines = { page = Page.ROUTINES }, onSaveRoutine = app.routines::review,
+                        voice = VoiceButtons(
+                            hearing, trouble, onProblemSeen = { app.dictation.say(null) },
+                            onMic = { if (hearing == Hearing.OFF) withMicrophone { allowed -> if (allowed) app.dictation.start { app.chat.send(it) } else app.dictation.say(Dictation.NO_MICROPHONE) } else app.dictation.stop() },
+                            onSession = ::startTalking,
+                        ),
                     )
                 }
             }
@@ -153,24 +166,63 @@ class MainActivity : ComponentActivity() {
         runCatching { startActivity(page) }
     }
 
+    override fun onStart() {
+        super.onStart()
+        app.inFront.value = true
+    }
+
     override fun onResume() {
         super.onResume()
         session.onAppOpened()
     }
 
-    /** What the agent needs, and a session without chat, for using the floating panel by voice. */
+    override fun onStop() {
+        super.onStop()
+        app.inFront.value = false
+        app.dictation.stop()
+    }
+
+    private var afterMicrophone: (Boolean) -> Unit = {}
+    private val microphone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        val next = afterMicrophone
+        afterMicrophone = {}
+        // The answer comes just before the app counts as opened again, which would end a session started here.
+        lifecycleScope.launch { lifecycle.withResumed { next(allowed) } }
+    }
+
+    private fun withMicrophone(then: (Boolean) -> Unit) {
+        if (granted(Manifest.permission.RECORD_AUDIO)) return then(true)
+        afterMicrophone = then
+        microphone.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    /** Leaves the app and goes on by voice, with only the panel on screen. Without the microphone it can still be typed to. */
+    private fun startTalking() {
+        app.dictation.stop()
+        app.dictation.say(null)
+        if (!session.ready.value) return app.dictation.say(VoiceButtons.Problem("A voice session needs screen access.", inSettings = true))
+        withMicrophone { if (session.startTalking(fromButton = false)) moveTaskToBack(true) else app.dictation.say(VoiceButtons.Problem("Turn screen access off and on again.", inSettings = true)) }
+    }
+
+    /** What the agent needs, and how it looks and behaves. */
     @Composable
     private fun Setup(onApps: () -> Unit, onBack: () -> Unit) {
         val c = LocalAppColors.current
         val t = LocalAppType.current
-        val ui by session.ui.collectAsState()
         val connected by ScreenAgentService.connected.collectAsState()
         var resumes by remember { mutableIntStateOf(0) }
         LifecycleResumeEffect(Unit) { resumes++; onPauseOrDispose { } }
         val service = remember(connected, resumes) { connected?.takeIf { it.isAlive } }
         var micGranted by remember(resumes) { mutableStateOf(granted(Manifest.permission.RECORD_AUDIO)) }
-        val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { micGranted = it }
-        var mode by rememberSaveable { mutableStateOf(AgentMode.ACT) }
+        val askMic = {
+            withMicrophone {
+                micGranted = it
+                // After two refusals Android no longer shows its question, and only its own page is left.
+                if (!it && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+            }
+        }
+        val mode by settings.mode.collectAsState()
+        val button by settings.button.collectAsState()
         var hasKey by remember(resumes) { mutableStateOf(settings.key != null) }
         var names by remember(resumes) { mutableStateOf(settings.learned) }
 
@@ -209,8 +261,17 @@ class MainActivity : ComponentActivity() {
                     if (service != null) "On" else "Turn on Tapprentice under Accessibility, Downloaded apps",
                     service != null, "Open settings",
                 ) { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                Setting("Microphone", if (micGranted) "Allowed" else "Optional, for voice", micGranted, "Allow") {
-                    askMic.launch(Manifest.permission.RECORD_AUDIO)
+                Setting("Microphone", if (micGranted) "Allowed" else "Optional, for voice", micGranted, "Allow") { askMic() }
+            }
+
+            AppCard {
+                Setting(
+                    "Floating button",
+                    if (!button) "Keeps Tapprentice over every app. Tap it and speak." else if (service == null) "Appears once screen access is on" else "On. Tap it in any app and speak. Drag it where you like.",
+                    ok = button && service != null, action = if (button) "Turn off" else "Turn on", always = true,
+                ) {
+                    settings.showButton(!button)
+                    if (!button && !micGranted) askMic()
                 }
             }
 
@@ -230,20 +291,14 @@ class MainActivity : ComponentActivity() {
             }
 
             AppCard {
+                Text("In a voice session", color = c.ink, style = t.cardTitle)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AgentMode.entries.reversed().forEach { m ->
                         val on = m == mode
-                        AppButton(if (m == AgentMode.ACT) "Do it for me" else "Show me how", Modifier.weight(1f).semantics { selected = on }, if (on) Tone.PRIMARY else Tone.QUIET) { mode = m; session.setMode(m) }
+                        AppButton(if (m == AgentMode.ACT) "Do it for me" else "Show me how", Modifier.weight(1f).semantics { selected = on }, if (on) Tone.PRIMARY else Tone.QUIET) { settings.choose(m) }
                     }
                 }
             }
-
-            val ready = service != null && hasKey
-            AppButton(if (ui.active) "End session" else "Start session without chat", Modifier.fillMaxWidth(), enabled = ready || ui.active) {
-                if (ui.active) session.endSession()
-                else if (ready && session.startSession(mode)) moveTaskToBack(true)
-            }
-            if (!ready) Text("Add your Gemini API key and turn on screen access to start.", color = c.inkSoft, style = t.small)
         }
     }
 

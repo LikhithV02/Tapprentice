@@ -2,11 +2,15 @@ package com.tapprentice.settings
 
 import android.content.Context
 import android.util.Log
+import com.tapprentice.agent.AgentMode
 import com.tapprentice.ui.theme.Look
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+
+/** Where the floating button rests: at which edge, and how far down, from 0 to 1. */
+data class ButtonPlace(val left: Boolean = false, val down: Float = 0.6f)
 
 /**
  * The user's own Gemini key, encrypted, names they have corrected, and apps to stay out of. All sit in the no-backup
@@ -46,6 +50,31 @@ class AgentSettings(context: Context) {
     fun choose(look: Look) {
         _look.value = look
         runCatching { lookFile.writeText(look.name) }.onFailure { Log.w(TAG, "Could not save the look", it) }
+    }
+
+    private val buttonFile = File(context.noBackupFilesDir, "floating_button")
+    private val _button = MutableStateFlow(buttonFile.exists())
+    /** Whether a button to start talking stays over every app. */
+    val button: StateFlow<Boolean> = _button.asStateFlow()
+
+    fun showButton(on: Boolean) {
+        _button.value = on
+        runCatching { if (on) buttonFile.writeText("on") else buttonFile.delete() }.onFailure { Log.w(TAG, "Could not save the floating button", it) }
+    }
+
+    private val placeFile = File(context.noBackupFilesDir, "floating_button_place")
+    var buttonPlace: ButtonPlace
+        get() = runCatching { placeFile.readText().trim().split(" ").let { ButtonPlace(it[0] == "left", it[1].toFloat().coerceIn(0f, 1f)) } }.getOrDefault(ButtonPlace())
+        set(value) { runCatching { placeFile.writeText("${if (value.left) "left" else "right"} ${value.down}") } }
+
+    private val modeFile = File(context.noBackupFilesDir, "voice_mode")
+    private val _mode = MutableStateFlow(runCatching { AgentMode.valueOf(modeFile.readText().trim()) }.getOrDefault(AgentMode.ACT))
+    /** What a voice session does with a request. */
+    val mode: StateFlow<AgentMode> = _mode.asStateFlow()
+
+    fun choose(mode: AgentMode) {
+        _mode.value = mode
+        runCatching { modeFile.writeText(mode.name) }.onFailure { Log.w(TAG, "Could not save the mode", it) }
     }
 
     /** Names the user corrected, newest last, so they are heard right the next time. */

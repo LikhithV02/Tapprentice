@@ -71,6 +71,7 @@ class AgentOverlay(private val service: AccessibilityService, private val sessio
 
     fun hide() {
         highlight(null)
+        session.typing = false
         panel?.let { runCatching { windows.removeViewImmediate(it) } }
         owner?.stop()
         panel = null
@@ -85,6 +86,7 @@ class AgentOverlay(private val service: AccessibilityService, private val sessio
      * this setFocusable: inside ComposeView.apply that resolves to View.setFocusable instead.
      */
     private fun acceptTyping(typing: Boolean) {
+        session.typing = typing
         // In landscape, or when dragged down, the keyboard would otherwise cover the text box.
         if (typing && restingY == null) {
             restingY = panelParams.y

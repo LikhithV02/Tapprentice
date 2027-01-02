@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.tapprentice.app
+import com.tapprentice.voice.RecordedSpeech
 import java.io.File
 
 /**
@@ -15,6 +16,7 @@ class DebugTaskReceiver : BroadcastReceiver() {
         val session = context.app.session
         if (intent.getBooleanExtra("stop", false)) session.stopTask()
         intent.getStringExtra("recording")?.let { name -> session.hearRecording(File(context.filesDir, File(name).name)) }
+        intent.getStringExtra("dictate")?.let { name -> context.app.dictation.start(RecordedSpeech(File(context.filesDir, File(name).name))) { context.app.chat.send(it) } }
         intent.getStringExtra("task")?.let(session::submit)
     }
 }

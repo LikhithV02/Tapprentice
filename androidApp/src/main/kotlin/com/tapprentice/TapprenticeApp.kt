@@ -10,6 +10,8 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.tapprentice.chat.ChatController
 import com.tapprentice.control.AgentRunLog
+import com.tapprentice.chat.Role
+import com.tapprentice.control.ScreenAgentService
 import com.tapprentice.control.ScreenAgentSession
 import com.tapprentice.control.RecordingSession
 import com.tapprentice.data.openStorage
@@ -18,11 +20,14 @@ import com.tapprentice.plan.AndroidPlanPhone
 import com.tapprentice.plan.PlanController
 import com.tapprentice.routine.RoutineController
 import com.tapprentice.gemini.GeminiChat
+import com.tapprentice.gemini.GeminiEars
 import com.tapprentice.gemini.GeminiHttpApi
+import com.tapprentice.voice.Dictation
 import com.tapprentice.web.BrowserController
 import com.tapprentice.settings.AgentSettings
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -40,6 +45,16 @@ class TapprenticeApp : Application() {
     val alarms by lazy { Alarms(this) }
     val plans by lazy { PlanController(scope, storage.plans, { storage.routines.routines().first() }, AndroidPlanPhone(this, session, alarms), onImproved = routines::suggest) }
     val recording by lazy { RecordingSession(this, session) { routines.review(it) } }
+    /** Whether Tapprentice itself is on screen. */
+    val inFront = MutableStateFlow(false)
+    val dictation by lazy {
+        Dictation(
+            this, MainScope(), GeminiEars(GeminiHttpApi(geminiHttp(longReplies = false), { Log.w("Dictation", it) }) { settings.key }),
+            apps = { ScreenAgentService.connected.value?.apps().orEmpty() },
+            recent = { chat.messages.first().takeLast(4).map { "${if (it.role == Role.USER) "User" else "Tapprentice"}: ${it.text.take(160)}" } },
+            learned = { settings.learned },
+        )
+    }
     val browser by lazy {
         BrowserController(MainScope(), GeminiHttpApi(geminiHttp(longReplies = false), { Log.w("Browser", it) }) { settings.key }, now = { LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH)) })
     }

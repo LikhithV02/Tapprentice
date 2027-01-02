@@ -13,6 +13,8 @@ For personal use, with your own Gemini API key. There is no server and no accoun
 - **It refuses to handle payments.** It won't open or read known payment, banking and trading apps, or pages that look like a
   UPI PIN, card or checkout screen. It recognises English wording only and can miss one, so watch it near payments.
 - **On public websites it works in its own browser**, inside the app, on Android and iPhone. The text of the page goes to Gemini. It is not signed in anywhere, and asks before it submits anything.
+- **You can talk to it.** The microphone in chat sends one spoken message. The button beside it starts a voice session: the app goes away and a small box at the top listens.
+- **It can stay at hand.** Turn on the floating button in Settings, and a tap on it in any app starts listening. It needs screen access, and hides while the phone is locked.
 - **You can close off other apps** in Settings, under Apps to stay out of. It won't open, read or tap in them. The same service's website in a browser is not covered.
 - **WhatsApp bans numbers for automated or bulk messaging.** A message you approve with Start is sent without asking again, so don't use it for many people.
 - It comes without warranty. See [LICENSE](LICENSE).
