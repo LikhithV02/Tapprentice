@@ -175,7 +175,7 @@ private fun TaskCard(m: Message, phoneReady: Boolean, onStart: (Message) -> Unit
     val t = LocalAppType.current
     AppCard {
         when (m.task) {
-            TaskState.PROPOSED, null -> Text(if (m.offer == null) "Do this on your phone?" else "Shall I prepare this?", color = c.inkSoft, style = t.small)
+            TaskState.PROPOSED, null -> Text(if (m.offer == null) "Do this on your phone?" else if (m.offer.endsHere) "Shall I do this?" else "Shall I prepare this?", color = c.inkSoft, style = t.small)
             TaskState.RUNNING -> Status("Working on it…", Mood.WORKING)
             TaskState.DONE -> Status("Done", Mood.DONE)
             TaskState.FAILED -> Status("Couldn't finish", Mood.CAREFUL)

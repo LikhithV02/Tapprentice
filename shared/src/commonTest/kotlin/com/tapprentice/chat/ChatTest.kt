@@ -317,6 +317,6 @@ class ChatTest {
     fun geminiIsToldOnlyWhatThisPhoneCanDo() {
         fun tools(offers: List<OfferKind>) = ChatJson.request("s", emptyList(), emptyList(), offers)["tools"]!!.jsonArray.map { it.jsonObject["name"]!!.jsonPrimitive.content }
         assertEquals(listOf("run_phone_task"), tools(emptyList()))
-        assertEquals(listOf("write_message", "write_mail", "add_event", "add_reminder", "run_shortcut", "open_link"), tools(OfferKind.entries))
+        assertEquals(listOf("write_message", "write_mail", "add_event", "add_reminder", "set_alarm", "run_shortcut", "open_app", "open_link"), tools(OfferKind.entries))
     }
 }

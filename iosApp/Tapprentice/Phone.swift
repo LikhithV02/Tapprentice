@@ -98,6 +98,15 @@ final class Phone: NSObject, IosPhone {
         }
     }
 
+    func setAlarm(title: String, hour: Int32, minute: Int32, date: String?, days: [KotlinInt], words: String, done: @escaping (String?) -> Void) {
+        let clock = String(format: "%02d:%02d", hour, minute)
+        Alarms.set(title: title, hour: Int(hour), minute: Int(minute), date: date.flatMap { Self.time("\($0)T\(clock)") }, days: days.map(\.intValue), words: words, done: done)
+    }
+
+    func alarms() -> [IosAlarm] { Alarms.all() }
+
+    func deleteAlarm(id: String) { Alarms.delete(id) }
+
     // MARK: Look
 
     private var look = UIUserInterfaceStyle.unspecified

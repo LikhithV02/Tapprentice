@@ -123,6 +123,8 @@ class SafetyPolicy(
         private val SYSTEM_GATES = setOf(
             "com.google.android.permissioncontroller", "com.android.permissioncontroller",
             "com.google.android.packageinstaller", "com.android.packageinstaller",
+            // The name the iPhone trial gives to Apple's own questions.
+            "com.apple.springboard.alert",
         )
         private val SENSITIVE = Regex(
             "\\b(send|pay|payment|buy|purchase|order|checkout|check out|book|reserve|subscribe|donate|transfer|withdraw|" +

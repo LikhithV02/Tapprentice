@@ -22,8 +22,16 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		7A0000000000000000000002 /* Tapprentice */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Tapprentice; sourceTree = "<group>"; };
-		7A0000000000000000000021 /* TapprenticeUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = TapprenticeUITests; sourceTree = "<group>"; };
+		7A0000000000000000000002 /* Tapprentice */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Tapprentice;
+			sourceTree = "<group>";
+		};
+		7A0000000000000000000021 /* TapprenticeUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = TapprenticeUITests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -281,7 +289,14 @@
 			buildSettings = {
 				ARCHS = arm64;
 				CODE_SIGN_STYLE = Automatic;
+				FRAMEWORK_SEARCH_PATHS = "$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					Shared,
+					"-lsqlite3",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.likhith.tapprentice.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -294,7 +309,14 @@
 			buildSettings = {
 				ARCHS = arm64;
 				CODE_SIGN_STYLE = Automatic;
+				FRAMEWORK_SEARCH_PATHS = "$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)";
 				GENERATE_INFOPLIST_FILE = YES;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					Shared,
+					"-lsqlite3",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.likhith.tapprentice.uitests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				TARGETED_DEVICE_FAMILY = "1,2";

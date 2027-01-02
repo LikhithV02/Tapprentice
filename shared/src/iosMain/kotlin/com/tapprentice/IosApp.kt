@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -62,10 +63,13 @@ import io.ktor.client.engine.darwin.Darwin
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import platform.Foundation.NSUserDefaults
+import platform.UIKit.UIDevice
 import platform.UIKit.UIViewController
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -83,10 +87,16 @@ interface IosPhone {
     fun addEvent(title: String, start: String, end: String?, place: String?, done: (Boolean) -> Unit)
     /** Null when it was saved, otherwise why not. */
     fun addReminder(title: String, due: String?, done: (String?) -> Unit)
+    /** Null when it was set, otherwise why not. [days] are 1 for Monday to 7 for Sunday, and [words] describe it in the list. */
+    fun setAlarm(title: String, hour: Int, minute: Int, date: String?, days: List<Int>, words: String, done: (String?) -> Unit)
+    fun alarms(): List<IosAlarm>
+    fun deleteAlarm(id: String)
     /** 0 as the phone, 1 light, 2 dark. For the keyboard and the status bar, which are not drawn here. */
     fun show(look: Int)
     val uses24Hours: Boolean
 }
+
+class IosAlarm(val id: String, val words: String)
 
 private class NoAgent : PhoneAgent {
     override val ready: StateFlow<Boolean> = MutableStateFlow(true)
@@ -94,7 +104,7 @@ private class NoAgent : PhoneAgent {
     override fun run(routine: Routine, values: Map<String, String>, onEnd: (TaskReport) -> Unit) = run("", onEnd)
 }
 
-private class IosOffers(private val phone: IosPhone) : OfferAgent {
+private class IosOffers(private val phone: IosPhone, private val timeInWords: (String) -> String) : OfferAgent {
     override fun run(offer: Offer, onEnd: (TaskReport) -> Unit): String? {
         fun end(state: TaskState, message: String) = onEnd(TaskReport(state, message, emptyList()))
         fun value(name: String) = offer.values[name]
@@ -115,6 +125,12 @@ private class IosOffers(private val phone: IosPhone) : OfferAgent {
             offer.kind == OfferKind.EVENT -> phone.addEvent(value("title")!!, value("start")!!, value("end"), value("place")) { added ->
                 end(if (added) TaskState.DONE else TaskState.CANCELLED, if (added) offer.afterwards() else "You closed it without adding it.")
             }
+            offer.kind == OfferKind.ALARM -> {
+                val (hour, minute) = value("time")!!.split(':').map { it.toInt() }
+                phone.setAlarm(value("title") ?: "Alarm", hour, minute, value("date"), offer.weekdays, offer.inWords(timeInWords).removePrefix("Set an alarm for ")) { problem ->
+                    end(if (problem == null) TaskState.DONE else TaskState.FAILED, problem ?: offer.afterwards())
+                }
+            }
             else -> phone.addReminder(value("title")!!, value("start")) { problem -> end(if (problem == null) TaskState.DONE else TaskState.FAILED, problem ?: offer.afterwards()) }
         }
         return null
@@ -133,8 +149,8 @@ private class IosApp(val phone: IosPhone) {
     private val http = HttpClient(Darwin) { engine { configureSession { timeoutIntervalForRequest = 60.0 } } }
     val chat = ChatController(
         MainScope(), openStorage().chats, GeminiChat(http) { phone.readKey() }, NoAgent(),
-        clock = { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).let { "${it.date.withWeekday()} ${it.date.year}, ${it.time.inWords(true)} (${it.date})" } },
-        offers = IosOffers(phone), timeInWords = ::timeInWords,
+        clock = { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).let { "${it.date.withWeekday()} ${it.date.year}, ${it.time.inWords(true)} (${it.date}), on iOS ${UIDevice.currentDevice.systemVersion}" } },
+        offers = IosOffers(phone, ::timeInWords), timeInWords = ::timeInWords,
     )
 
     init { phone.show(look.ordinal) }
@@ -145,7 +161,13 @@ private class IosApp(val phone: IosPhone) {
         phone.show(new.ordinal)
     }
 
-    private fun timeInWords(s: String) = runCatching { LocalDateTime.parse(s).let { "${it.date.withWeekday()} at ${it.time.inWords(phone.uses24Hours)}" } }.getOrDefault(s)
+    private fun timeInWords(s: String) = runCatching {
+        when {
+            'T' in s -> LocalDateTime.parse(s).let { "${it.date.withWeekday()} at ${it.time.inWords(phone.uses24Hours)}" }
+            ':' in s -> LocalTime.parse(s).inWords(phone.uses24Hours)
+            else -> LocalDate.parse(s).withWeekday()
+        }
+    }.getOrDefault(s)
 }
 
 /** The whole app, for Swift to show. */
@@ -198,9 +220,20 @@ private fun IosSettings(app: IosApp, onBack: () -> Unit) {
                     }
                 }
             }
+            var alarms by remember { mutableStateOf(app.phone.alarms()) }
+            if (alarms.isNotEmpty()) AppCard {
+                Text("Your alarms", color = c.ink, style = t.cardTitle)
+                alarms.forEach { a ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(a.words, color = c.ink, style = t.body, modifier = Modifier.weight(1f))
+                        IconAction(Icons.Rounded.DeleteOutline, "Delete the alarm ${a.words.lineSequence().first()}", tint = c.inkSoft) { app.phone.deleteAlarm(a.id); alarms = app.phone.alarms() }
+                    }
+                }
+            }
             AppCard {
                 Text("What I can do on an iPhone", color = c.ink, style = t.cardTitle)
-                Text("Apple lets no app tap inside other apps. I can write a WhatsApp message, text or mail, fill in a calendar event, save a reminder, run one of your Shortcuts, and open pages and places. You press Send or Add yourself.", color = c.inkSoft, style = t.body)
+                Text("Apple lets no app tap inside other apps. I can write a WhatsApp message, text or mail, fill in a calendar event, save a reminder, set an alarm, run one of your Shortcuts, and open apps, pages and places. You press Send or Add yourself.", color = c.inkSoft, style = t.body)
+                Text("There is no screen access to turn on here, as there is on Android.", color = c.inkSoft, style = t.body)
                 Text("For something at a set time, make an automation in Apple's Shortcuts app.", color = c.inkSoft, style = t.body)
             }
         }

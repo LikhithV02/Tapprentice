@@ -26,6 +26,26 @@ class OfferTest {
     }
 
     @Test
+    fun onlyListedAppsAreOpenedAndNoneTakesPayments() {
+        assertEquals("App-prefs:", link("open_app", "app" to "Settings"))
+        assertEquals("Open Settings\nThen tap: General, then About\n(Names can differ on your iPhone)", of("open_app", "app" to "Settings", "steps" to "General, then About")!!.inWords())
+        for (bad in listOf("PhonePe", "Google Pay", "Paytm", "settings://x", "")) assertNull(of("open_app", "app" to bad), bad)
+        for ((name, link) in IPHONE_APPS) assertEquals(false, com.tapprentice.agent.PaymentGuard.isPaymentApp(link, name), name)
+    }
+
+    @Test
+    fun anAlarmSaysWhenItRings() {
+        fun alarm(vararg v: Pair<String, String>) = of("set_alarm", *v)
+        assertEquals("Set an alarm for 07:00\nOnce, the next time it is 07:00", alarm("time" to "07:00")!!.inWords())
+        assertEquals("Set an alarm for 06:30\nGym\nEvery Mon, Wed", alarm("time" to "06:30", "title" to "Gym", "days" to "Wed, Mon")!!.inWords())
+        assertEquals(listOf(1, 3), alarm("time" to "06:30", "days" to "Wed,Mon")!!.weekdays)
+        assertEquals("Set an alarm for 06:30\nEvery day", alarm("time" to "06:30", "days" to "Mon,Tue,Wed,Thu,Fri,Sat,Sun")!!.inWords())
+        assertEquals("Set an alarm for 06:30\nOn 2027-01-09", alarm("time" to "06:30", "date" to "2027-01-09")!!.inWords())
+        for (bad in listOf("7am", "25:00", "7:00", "")) assertNull(alarm("time" to bad), bad)
+        assertNull(alarm("time" to "07:00", "days" to "weekdays"))
+    }
+
+    @Test
     fun whatIsMissingOrWrongIsNotOffered() {
         assertNull(of("write_message", "app" to "WhatsApp"))
         assertNull(of("write_message", "app" to "Telegram", "text" to "x"))

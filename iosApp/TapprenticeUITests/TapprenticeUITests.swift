@@ -117,4 +117,59 @@ final class TapprenticeUITests: XCTestCase {
         press("Say only the word papaya", timeout: 5)
         XCTAssertTrue(text("Say only the word papaya").waitForExistence(timeout: 5))
     }
+
+    func testOpenSettings() throws {
+        try ask("open the settings app")
+        press("Open", timeout: 40)
+        XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.Preferences").wait(for: .runningForeground, timeout: 10))
+        sleep(6)
+        keep("settings-app")
+        app.activate()
+        XCTAssertTrue(text("Opened Settings").waitForExistence(timeout: 10))
+        keep("settings-opened")
+    }
+
+    func testSomethingInsideSettings() throws {
+        try ask("turn on dark mode in settings")
+        XCTAssertTrue(text("Then tap").waitForExistence(timeout: 40))
+        keep("inside-settings")
+    }
+
+    private func allow() {
+        let question = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        guard question.waitForExistence(timeout: 6) else { return }
+        keep("permission")
+        // The first button refuses.
+        question.buttons.element(boundBy: question.buttons.count - 1).tap()
+    }
+
+    func testAlarmIsSetListedAndDeleted() throws {
+        try ask("set an alarms for 7am")
+        XCTAssertTrue(app.buttons["Set alarm"].firstMatch.waitForExistence(timeout: 40))
+        keep("alarm-card")
+        press("Set alarm")
+        allow()
+        XCTAssertTrue(text("The alarm is set").waitForExistence(timeout: 10))
+        press("Settings")
+        XCTAssertTrue(text("Your alarms").waitForExistence(timeout: 5))
+        keep("alarm-list")
+        let delete = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete the alarm'"))
+        while delete.count > 0 { delete.firstMatch.tap() }
+        XCTAssertFalse(text("Your alarms").exists)
+    }
+
+    /// Takes up to two minutes, because it waits for it to ring.
+    func testAlarmRings() throws {
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.dateFormat = "h:mm a"
+        try ask("set an alarm for \(clock.string(from: Date().addingTimeInterval(100))) called Tea")
+        press("Set alarm", timeout: 40)
+        allow()
+        XCTAssertTrue(text("The alarm is set").waitForExistence(timeout: 10))
+        XCUIDevice.shared.press(.home)
+        let ringing = XCUIApplication(bundleIdentifier: "com.apple.springboard").descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Tea'")).firstMatch
+        XCTAssertTrue(ringing.waitForExistence(timeout: 130))
+        keep("alarm-rings")
+    }
 }
